@@ -15,11 +15,17 @@ stacks:
     configs: [basic]
     markers: "scheduler and slurm"
 
+  - id: ssh-htcondor
+    compose: htcondor
+    configs: [basic]
+    versions: [lts, latest]
+    markers: "scheduler and htcondor"
+
   - id: local-htcondor
     compose: htcondor
     configs: [basic]
     versions: [lts, latest]
-    markers: "scheduler and htcondor and not ssh"
+    markers: "scheduler and htcondor and not ssh" # ssh tests already run in ssh-htcondor
     exec_in_container: true
 
   - id: local-slurm
