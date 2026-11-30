@@ -1,0 +1,35 @@
+# The `opennebula` stack: an OpenNebula front end whose one host is a stand-in (see its Dockerfile).
+# Rules: docs/dev/reference/integration-stacks.md
+# The harness drives the service named `backend`: oned's XML-RPC API, on 127.0.0.1:2633.
+services:
+  backend:
+    # Until CI publishes images (#14): ghcr.io/diracgrid/intercede-testenv/opennebula:<version>.
+    # A local name per version, so `latest` and `lts` do not replace each other.
+    image: intercede-testenv/opennebula:${BACKEND_VERSION:-latest}
+    build:
+      context: ../_images/opennebula
+      args:
+        BACKEND_VERSION: ${BACKEND_VERSION:-latest}
+    hostname: backend
+    networks:
+      - stack
+    ports:
+      - "127.0.0.1:2633:2633"
+    volumes:
+      # bind mount, not a named volume: the host-run harness must read the key and secret
+      - ./credentials:/shared/credentials
+    healthcheck:
+      # Ready when the host takes VMs, OneGate answers, and the client's secret is written.
+      test:
+        - CMD-SHELL
+        - >-
+          ONE_AUTH=/var/lib/one/.one/one_auth onehost list --no-header -l STAT | grep -qw on &&
+          curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5030/vm | grep -q 401 &&
+          test -s /shared/credentials/opennebula/secret
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 30s
+
+networks:
+  stack: {}

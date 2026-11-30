@@ -126,6 +126,23 @@
         "integration-stack",
         "slurm"
       ]
+    },
+    {
+      "description": "Group OpenNebula backend bumps",
+      "matchManagers": [
+        "dockerfile",
+        "docker-compose",
+        "custom.regex"
+      ],
+      "matchPackageNames": [
+        "/OpenNebula/"
+      ],
+      "groupName": "OpenNebula backend (integration stack)",
+      "labels": [
+        "dependencies",
+        "integration-stack",
+        "opennebula"
+      ]
     }
   ]
 }

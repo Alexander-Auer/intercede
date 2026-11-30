@@ -59,6 +59,8 @@ markers = [
   "htcondor: requires an HTCondor schedd or HTCondor-CE",
   "slurm: requires a Slurm cluster",
   "ssh: requires an sshd-reachable batch host",
+  "cloud: drives a cloud backend (one VM per job)",
+  "opennebula: requires an OpenNebula front end",
   "destructive_fetch: asserts one-shot/destructive output-retrieval semantics",
 ]
 

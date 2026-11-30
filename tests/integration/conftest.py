@@ -21,7 +21,7 @@ import pytest
 
 from intercede import registry
 from intercede._backends.batch.protocols import Transport
-from intercede.auth.models import BearerToken, Credential, SSHPrivateKey
+from intercede.auth.models import APIKey, BearerToken, Credential, SSHPrivateKey
 from intercede.auth.providers import StaticCredentials
 from intercede.config import validate_config
 from intercede.protocols import JobBackend, Killable, OutputRetriever, Purgeable
@@ -58,6 +58,20 @@ def required_markers(expression: str) -> set[str]:
         for previous, word in zip(["", *words], words)
         if word not in ("and", "or", "not") and previous != "not"
     }
+
+
+@pytest.fixture(autouse=True)
+def _backend_provided(request: pytest.FixtureRequest) -> None:
+    """Skip the shared suite on a stack whose backend this version does not provide yet.
+
+    A stack can land before its backend, in a pull request of its own: its own
+    tests run, and the shared suite runs once the registry has the backend.
+    """
+    if request.node.get_closest_marker("contract") is None:
+        return
+    kind = request.getfixturevalue("client_config")["backend"]["kind"]
+    if kind not in registry.available()["backend"]:
+        pytest.skip(f"interCEde provides no {kind!r} backend yet")
 
 
 @pytest.fixture(scope="session")
@@ -146,15 +160,32 @@ def _another_ssh_key(credential: Credential) -> Credential:
     )
 
 
+def _api_key(folder: Path) -> Credential:
+    return APIKey(
+        key=(folder / "key").read_text().strip(),
+        secret=(folder / "secret").read_text().strip(),
+    )
+
+
+def _wrong_secret(credential: Credential) -> Credential:
+    # The right account, with a secret it does not have.
+    assert isinstance(credential, APIKey)
+    return APIKey(
+        key=credential.key, secret="not-" + credential.secret.get_secret_value()
+    )
+
+
 # How each credential type is read from the stack's credentials folder, and
 # turned into one the resource rejects.
 _READERS: dict[str, Callable[[Path], Credential]] = {
     "token": _token,
     "ssh-key": _ssh_key,
+    "api-key": _api_key,
 }
 _TAMPERERS: dict[str, Callable[[Credential], Credential]] = {
     "token": _tampered_token,
     "ssh-key": _another_ssh_key,
+    "api-key": _wrong_secret,
 }
 
 
