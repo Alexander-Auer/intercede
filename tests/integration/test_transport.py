@@ -15,6 +15,7 @@ from tests.unit.backends.batch.transport.test_conformance import (
     TestRun,
 )
 
-pytestmark = [pytest.mark.scheduler, pytest.mark.slurm]
+# Selected by each composed backend's stacks, whichever scheduler they run.
+pytestmark = [pytest.mark.scheduler, pytest.mark.slurm, pytest.mark.htcondor]
 
 __all__ = ["TestCopy", "TestLifecycle", "TestRun"]

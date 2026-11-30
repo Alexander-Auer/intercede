@@ -1,8 +1,10 @@
-# An HTCondor-CE in front of a one-machine HTCondor pool, for the `htcondor` stack.
+# An HTCondor-CE in front of a one-machine HTCondor pool, for the `htcondor`, `local-htcondor` and
+# `ssh-htcondor` stacks.
 # Rules: docs/dev/reference/integration-images.md
 #
 # The CE is the grid gateway interCEde submits to; its job router hands each job to the local
-# pool, which runs it. Both run in this one container, started by entrypoint.sh (no systemd).
+# pool, which runs it. Both run in this one container, started by entrypoint.sh (no systemd), with
+# sshd for the stacks that log in to the pool's submit host instead.
 FROM almalinux:9
 
 # Shared by every version, so above the ARGs: an ARG is part of the cache key of each later RUN.
@@ -54,11 +56,23 @@ RUN set -eux; \
         asyncssh pydantic pytest pytest-asyncio pytest-xdist pyyaml; \
     useradd --create-home dirac
 
+# The `ssh-htcondor` stack logs in as `dirac` over SSH, as to a site's submit host. Its password is
+# "*", not the default "!!": sshd refuses a locked account even with a valid key. No host key stays
+# in the image: the entrypoint creates one at every start (integration-images.md, rule 7).
+RUN set -eux; \
+    dnf install -y openssh-server; \
+    dnf clean all; \
+    rm -rf /var/cache/dnf; \
+    usermod --password '*' dirac; \
+    rm -f /etc/ssh/ssh_host_*
+
+# Read before the packaged 50-redhat.conf: for sshd, the first value of a setting wins.
+COPY sshd.conf /etc/ssh/sshd_config.d/10-intercede.conf
 COPY pool.conf /etc/condor/config.d/90-intercede-pool.conf
 COPY ce-router.conf /etc/condor-ce/config.d/90-intercede-router.conf
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 
-# The CE's single port (shared by all its daemons).
-EXPOSE 9619
+# The CE's single port (shared by all its daemons), and sshd.
+EXPOSE 9619 22
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

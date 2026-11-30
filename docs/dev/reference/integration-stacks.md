@@ -22,9 +22,13 @@ tests/integration/
 └── stacks/
     ├── _template/          # copy this to start a new stack
     ├── _images/            # Dockerfiles (see integration-images.md)
-    ├── htcondor/           # a stack, and the compose environment it shares with local-htcondor
+    ├── htcondor/           # a stack, and the compose environment it shares with three more
     │   ├── compose.yml
     │   └── config/basic/   # backend config files + intercede-client.toml
+    ├── ssh-htcondor/
+    │   └── config/basic/   # intercede-client.toml only (connects over SSH)
+    ├── ssh-jump-htcondor/
+    │   └── config/basic/   # intercede-client.toml only (connects over SSH, through a jump host)
     ├── local-htcondor/
     │   └── config/basic/   # intercede-client.toml only (runs inside the container)
     ├── slurm/              # a compose environment shared by two stacks
@@ -65,9 +69,20 @@ Otherwise it prints a notice and skips the stack.
 connects to it. Both set `compose: slurm`, so both start `stacks/slurm/compose.yml`. Each stack has
 its own `intercede-client.toml`.
 
-`htcondor` and `local-htcondor` share `stacks/htcondor/compose.yml` the same way, but test two
-backends: `htcondor` submits to the HTCondor-CE from the host, and `local-htcondor` runs the composed
-backend in the container, on the pool's own schedd behind that CE.
+`htcondor`, `ssh-htcondor`, `ssh-jump-htcondor` and `local-htcondor` share
+`stacks/htcondor/compose.yml` the same way, but test two backends: `htcondor` submits to the
+HTCondor-CE from the host, and the other three run the composed backend on the pool's own schedd
+behind that CE. `ssh-htcondor` logs in over SSH, `local-htcondor` runs in the container, and
+`ssh-jump-htcondor` logs in over SSH through a jump host.
+
+The jump host is the compose environment's `gateway` service: the same image, started with
+`ROLE=gateway`, so it runs only sshd. Only the gateway's port is published. The client reaches
+`backend` through it, by the name the stack's network gives that service, as a site's submit host
+is reached only through its gateway. The gateway accepts the key the backend creates, and writes
+the stack's `known_hosts` with both host keys.
+
+Two compose environments can run on one laptop at once, so each publishes its sshd on a port of
+its own: 2222 for Slurm, 2223 for HTCondor, and 2224 for HTCondor's gateway.
 
 `local-slurm` uses the markers `scheduler and slurm and not ssh`. Without `and not ssh`, the SSH
 tests would run in both jobs. Add the same `and not ssh` to every new `local-*` stack.

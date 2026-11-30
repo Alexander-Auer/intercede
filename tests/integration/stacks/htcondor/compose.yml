@@ -1,8 +1,10 @@
 # The `htcondor` compose environment: an HTCondor-CE in front of a one-machine HTCondor pool.
 # The `htcondor` stack reaches the CE from the host; `local-htcondor` runs the suite in this
-# container and submits to the pool's schedd directly (stacks.yml `compose`).
+# container and submits to the pool's schedd directly; `ssh-htcondor` logs in to this container
+# over SSH and submits there, and `ssh-jump-htcondor` does the same through `gateway`, a site's
+# SSH gateway (stacks.yml `compose`).
 # Rules: docs/dev/reference/integration-stacks.md
-# The harness drives the service named `backend`: the CE, on 127.0.0.1:9619.
+# The harness drives the service named `backend`: the CE on 127.0.0.1:9619, sshd on 127.0.0.1:2223.
 services:
   backend:
     # Until CI publishes images (#14): ghcr.io/diracgrid/intercede-testenv/htcondor-ce:<version>.
@@ -25,23 +27,51 @@ services:
       # Host-run harness: the CE advertises 127.0.0.1:9619 (config/basic/ce.conf), so the
       # published port must be the same number.
       - "127.0.0.1:9619:9619"
+      # sshd, as the submit host of a site. Not 2222, which the Slurm stacks publish: both can run
+      # on one laptop.
+      - "127.0.0.1:2223:22"
     volumes:
-      # bind mount, not a named volume: the host-run harness must read the token
+      # bind mount, not a named volume: the host-run harness must read the token and the key
       - ./credentials:/shared/credentials
       - ../../../..:/intercede:ro
       # backend half of the configuration, next to its intercede-client.toml
       - ./config/basic/ce.conf:/etc/condor-ce/config.d/99-basic.conf:ro
     healthcheck:
-      # Ready when the CE's schedd is advertised and the pool has a slot to run jobs on.
+      # Ready when the CE's schedd is advertised, the pool has a slot to run jobs on and sshd
+      # accepts connections.
       test:
         - CMD-SHELL
         - >-
           condor_ce_status -schedd -af Name | grep -q . &&
-          condor_status -af Name | grep -q .
+          condor_status -af Name | grep -q . &&
+          : </dev/tcp/127.0.0.1/22
       interval: 5s
       timeout: 10s
       retries: 24
       start_period: 30s
+
+  gateway:
+    # The same image, as sshd alone (ROLE): a site's SSH gateway in front of its submit host. The
+    # harness reaches `backend` through it, by the name the stack's network gives it.
+    image: intercede-testenv/htcondor-ce:${BACKEND_VERSION:-latest}
+    hostname: gateway
+    environment:
+      ROLE: gateway
+    depends_on:
+      backend:
+        condition: service_healthy # it lets in the key the backend creates when it starts
+    networks:
+      - stack
+    ports:
+      - "127.0.0.1:2224:22"
+    volumes:
+      - ./credentials:/shared/credentials
+    healthcheck:
+      test: ["CMD-SHELL", ": </dev/tcp/127.0.0.1/22"]
+      interval: 5s
+      timeout: 10s
+      retries: 24
+      start_period: 10s
 
 networks:
   stack: {}
