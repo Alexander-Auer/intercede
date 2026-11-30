@@ -147,9 +147,16 @@ def family(model: type) -> str:
 
 
 def title(backend: dict[str, Any]) -> str:
-    """What the board calls a backend: its parts when composed, else its class."""
+    """What the board calls a backend: its parts when composed, else its class.
+
+    A transport through a jump host is named as the composition scene names it,
+    so two stacks of the same parts are told apart.
+    """
     if composed(model_of(backend)):
-        return f"{backend['transport']} + {backend['scheduler']}"
+        transport = backend["transport"]
+        if backend.get("jump_host"):
+            transport += " via a jump host"
+        return f"{transport} + {backend['scheduler']}"
     return registry._load("backend", backend["kind"]).__name__.removesuffix("Backend")
 
 
