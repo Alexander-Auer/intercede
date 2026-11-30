@@ -436,17 +436,23 @@ def available() -> list[dict[str, Any]]:
         backend = config["backend"]
         parts = [backend["kind"], backend.get("transport"), backend.get("scheduler")]
         compose = _stack_folder(entry) / "compose.yml"
-        found.append(
-            {
-                "name": stack,
-                "title": f"The {stack} stack",
-                "about": f"{' + '.join(p for p in parts if p)}, on its integration stack: "
-                "a real resource, in containers.",
-                "operations": _operations(_class_of(backend["kind"])),
-                "running": _running(entry),
-                "start": f"docker compose -f {os.path.relpath(compose, REPO)} up --wait",
-            }
-        )
+        listed = {
+            "name": stack,
+            "title": f"The {stack} stack",
+            "about": f"{' + '.join(p for p in parts if p)}, on its integration stack: "
+            "a real resource, in containers.",
+            "operations": [],
+            "running": _running(entry),
+            "start": f"docker compose -f {os.path.relpath(compose, REPO)} up --wait",
+        }
+        try:  # one backend this environment cannot import leaves the others listed
+            listed["operations"] = _operations(_class_of(backend["kind"]))
+        except ImportError as exc:
+            listed["problem"] = (
+                f"Its code does not import here ({exc}): pixi install brings the "
+                "environment up to date."
+            )
+        found.append(listed)
     return found
 
 

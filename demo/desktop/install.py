@@ -31,12 +31,16 @@ APP_FILES = (
     "__init__.py",
     "__main__.py",
     "diagram.py",
+    "docs.py",
+    "docsite.py",
     "extract.py",
     "items.py",
     "journey.py",
+    "present.py",
     "style.py",
     "widgets.py",
     "trace.py",
+    "web.py",
     "window.py",
     "work.py",
 )
@@ -81,7 +85,7 @@ def install(repo: Path) -> None:
         "raise SystemExit(main())\n"
     )
 
-    print(f"Creating the app's environment in {home} (PySide6, Graphviz)…")
+    print(f"Creating the app's environment in {home} (PySide6, WebEngine, Graphviz)…")
     manifest = str(home / "pixi.toml")
     subprocess.run([pixi(), "install", "--manifest-path", manifest], check=True)  # noqa: S603  (our own manifest)
     python = home / ".pixi" / "envs" / "default" / "bin" / "python"
@@ -90,7 +94,7 @@ def install(repo: Path) -> None:
     command.parent.mkdir(parents=True, exist_ok=True)
     command.write_text(
         "#!/bin/sh\n"
-        "# interCEde's class diagram; written by demo/desktop/install.py.\n"
+        "# interCEde's desktop app; written by demo/desktop/install.py.\n"
         f'exec "{python}" "{home / "launch.py"}" --repo "{repo}" "$@"\n'
     )
     command.chmod(0o755)
@@ -101,8 +105,8 @@ def install(repo: Path) -> None:
     where["launcher"].write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=interCEde classes\n"
-        f"Comment=interCEde's class diagram, read from {repo}\n"
+        "Name=interCEde\n"
+        f"Comment=interCEde's classes, traces, presentation and docs, read from {repo}\n"
         f'Exec="{command}"\n'
         f"Icon={NAME}\n"
         "Terminal=false\n"
@@ -112,9 +116,7 @@ def install(repo: Path) -> None:
     if (tool := shutil.which("update-desktop-database")) is not None:
         folder = str(where["launcher"].parent)
         subprocess.run([tool, folder], check=False)  # noqa: S603  (our own folder)
-    print(
-        f"Installed. Start it from the app menu (interCEde classes) or with `{NAME}`."
-    )
+    print(f"Installed. Start it from the app menu (interCEde) or with `{NAME}`.")
     print(f"It reads {repo}, whichever branch is checked out there.")
 
 

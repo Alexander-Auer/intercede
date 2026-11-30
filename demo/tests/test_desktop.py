@@ -258,6 +258,26 @@ def test_a_call_is_followed_through_the_backend_and_back():
     assert run["result"].startswith("Submission(")
 
 
+def test_a_backend_that_cannot_be_imported_is_listed_with_why(monkeypatch):
+    """One backend missing a dependency leaves the others to trace."""
+    pytest.importorskip("intercede")
+    from demo.desktop import trace
+
+    class_of = trace._class_of
+
+    def broken(kind: str) -> type:
+        if kind == trace.FAKE:
+            return class_of(kind)
+        raise ModuleNotFoundError("No module named 'httpx'")
+
+    monkeypatch.setattr(trace, "_class_of", broken)
+    listed = {b["name"]: b for b in trace.available()}
+    assert listed["fake"]["operations"]
+    stacks = [b for name, b in listed.items() if name != "fake"]
+    assert stacks, "the checkout's stacks are listed"
+    assert all(not b["operations"] and "httpx" in b["problem"] for b in stacks)
+
+
 @needs_monitoring
 def test_what_leaves_the_process_is_recorded_under_the_call_that_sent_it(
     tmp_path, monkeypatch

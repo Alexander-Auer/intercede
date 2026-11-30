@@ -1,6 +1,9 @@
-"""The class diagram window: the web page's diagram (/classes) as a desktop app.
+"""The app's window: the class diagram, a traced call, the presentation and the docs.
 
-Everything the page does is here: areas and switches, search, a class's panel with
+A rail on the left switches between the four pages. The diagram is the web page's
+(/classes) as a desktop app;
+
+everything that page does is here: areas and switches, search, a class's panel with
 its relations, its neighbours only, its source, pan and zoom, and the Mermaid text.
 Two things are new, both to keep it quick and current:
 
@@ -63,7 +66,6 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QPushButton,
     QScrollArea,
-    QSizePolicy,
     QSplitter,
     QStackedWidget,
     QTextBrowser,
@@ -73,8 +75,10 @@ from PySide6.QtWidgets import (
 )
 
 from . import diagram as d
+from .docs import DocsPage
 from .items import AreaItem, ClassItem, EdgeItem, Fonts, text_size
 from .journey import TracePage
+from .present import PresentPage
 from .style import (
     THEMES,
     Switch,
@@ -238,7 +242,7 @@ class Window(QMainWindow):
         key = hashlib.sha256(str(repo).encode()).hexdigest()[:12]
         self.model_file = cache_dir() / f"model-{key}.json"
 
-        self.setWindowTitle(f"interCEde classes — {repo.name}")
+        self.setWindowTitle(f"interCEde — {repo.name}")
         self.setFont(sans(13.5))
         self.scene = QGraphicsScene(self)
         self.scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.BspTreeIndex)
@@ -250,7 +254,6 @@ class Window(QMainWindow):
         self.path: dict[str, int] | None = None
         self.path_calls: list[dict[str, Any]] = []
         self.path_title = ""
-        self.mode_buttons: list[QToolButton] = []
 
         self.tracer = Tracer(repo, python)
         self.reader = Reader(repo, python)
@@ -296,21 +299,44 @@ class Window(QMainWindow):
         self.splitter.setStretchFactor(1, 1)
         self.splitter.setCollapsible(1, False)
         self.splitter.setSizes([310, 900, 420])
-        self.trace_page = TracePage(self.repo, self.tracer, self._mode_switch())
+        heading = QLabel("Trace a call")
+        heading.setObjectName("apptitle")
+        self.trace_page = TracePage(self.repo, self.tracer, heading)
         self.trace_page.show_in_diagram.connect(self.show_path)
         self.trace_page.open_file.connect(self.open_file)
+        self.present_page = PresentPage(self.repo)
+        self.present_page.open_class.connect(self.show_class)
+        self.present_page.full_screen.connect(self.toggle_full_screen)
+        self.docs_page = DocsPage(self.repo)
+        self.docs_page.open_class.connect(self.show_class)
+        self.docs_page.open_file.connect(self.open_file)
         self.pages = QStackedWidget()
-        self.pages.addWidget(self.splitter)
-        self.pages.addWidget(self.trace_page)
-        self.setCentralWidget(self.pages)
+        for page in (self.splitter, self.trace_page, self.present_page, self.docs_page):
+            self.pages.addWidget(page)
+        central = QWidget()
+        row = QHBoxLayout(central)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        self.rail = self._rail()
+        row.addWidget(self.rail)
+        row.addWidget(self.pages, 1)
+        self.setCentralWidget(central)
 
+        # The diagram's keys work on the diagram only: the presentation has its own.
         for keys, act in [
             (["+", "="], lambda: self.canvas.zoom(1.25)),
             (["-"], lambda: self.canvas.zoom(1 / 1.25)),
             (["0"], self.canvas.fit),
             (["Escape"], lambda: self.choose(None)),
             (["Ctrl+F"], self.search.setFocus),
-            (["F5", "Ctrl+R"], self.reader.read),
+        ]:
+            for key in keys:
+                shortcut = QShortcut(QKeySequence(key), self.splitter, act)
+                shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        for keys, act in [
+            (["F5", "Ctrl+R"], self.read_again),
+            (["F11"], self.toggle_full_screen),
+            *[([f"Ctrl+{n + 1}"], lambda n=n: self.show_page(n)) for n in range(4)],
         ]:
             for key in keys:
                 QShortcut(QKeySequence(key), self, act)
@@ -324,12 +350,9 @@ class Window(QMainWindow):
 
         top = QHBoxLayout()
         top.setSpacing(10)
-        self.logo = QLabel()
-        self.logo.setPixmap(QIcon(str(icon_svg())).pixmap(QSize(30, 30)))
-        top.addWidget(self.logo, 0, Qt.AlignmentFlag.AlignTop)
         names = QVBoxLayout()
         names.setSpacing(1)
-        title = QLabel("interCEde classes")
+        title = QLabel("Classes")
         title.setObjectName("apptitle")
         names.addWidget(title)
         self.caption = QLabel()
@@ -347,8 +370,6 @@ class Window(QMainWindow):
             Qt.AlignmentFlag.AlignTop,
         )
         column.addLayout(top)
-        column.addSpacing(10)
-        column.addWidget(self._mode_switch())
         column.addSpacing(10)
 
         self.search = QLineEdit()
@@ -536,7 +557,7 @@ class Window(QMainWindow):
         self.detail_text = QTextBrowser()
         self.detail_text.setOpenLinks(False)
         self.detail_text.setFrameShape(QFrame.Shape.NoFrame)
-        self.detail_text.anchorClicked.connect(lambda url: self.go(url.path()))
+        self.detail_text.anchorClicked.connect(self.follow)
         column.addWidget(self.detail_text, 1)
         return panel
 
@@ -599,6 +620,11 @@ class Window(QMainWindow):
         self.canvas.set_colours(c)
         self.trace_page.set_colours(c)
         self.trace_page.run_button.setIcon(icon("play", "#ffffff"))
+        self.present_page.set_colours(c)
+        self.docs_page.set_colours(c)
+        for button in self.rail_buttons:
+            colour = c["accent"] if button.isChecked() else c["ink-2"]
+            button.setIcon(icon(button.property("icon_name"), colour, 22))
         self.canvas.setBackgroundBrush(QColor(c["bg"]))
         self.detail_text.document().setDefaultStyleSheet(
             f"""
@@ -654,6 +680,8 @@ class Window(QMainWindow):
             self.watcher.addPaths(new)
 
     def changed(self) -> None:
+        self.docs_page.refresh()
+        self.present_page.code_changed()
         self.add_watches()  # a file saved by renaming, or a new one, is watched afresh
         self.canvas.show_status("The code changed: reading it again…")
         self.reader.read()
@@ -698,6 +726,7 @@ class Window(QMainWindow):
         self.completer.model().setStringList(names)  # type: ignore[attr-defined]
         self.update_caption()
         self.show_focus()
+        self.docs_page.set_model(self.model)
 
         then: list[Callable[[], None]] = []
         if self.chosen:
@@ -1062,6 +1091,15 @@ class Window(QMainWindow):
                 for t, label in found
             )
             parts.append(heading(title, len(found)) + links)
+        pages = self.docs_page.mentions(c["name"])
+        if pages:
+            links = "".join(
+                f"<p class='rel'><a href='doc:{html.escape(page.path)}'>"
+                f"{html.escape(page.title)}</a>"
+                f"&nbsp; <span class=label>{html.escape(page.path)}</span></p>"
+                for page in pages
+            )
+            parts.append(heading("In the docs", len(pages)) + links)
         return "".join(parts)
 
     def show_source(self, cid: str | None) -> None:
@@ -1114,42 +1152,95 @@ class Window(QMainWindow):
             self.text,
         ).exec()
 
-    # -- the two pages ------------------------------------------------------------------
+    # -- the pages ----------------------------------------------------------------------
 
-    def _mode_switch(self) -> QFrame:
-        """Diagram or Trace: one switch on each page, kept alike."""
-        frame = QFrame()
-        frame.setObjectName("segmented")
-        row = QHBoxLayout(frame)
-        row.setContentsMargins(3, 3, 3, 3)
-        row.setSpacing(2)
-        for page, (name, text, tip) in enumerate(
-            [
-                ("diagram", "Diagram", "Every class, and how they relate"),
-                ("trace", "Trace a call", "Follow one call through the code, and back"),
-            ]
-        ):
+    PAGES = [
+        ("diagram", "Classes", "Every class, and how they relate (Ctrl+1)"),
+        ("trace", "Trace", "Follow one call through the code, and back (Ctrl+2)"),
+        ("present", "Present", "The presentation: the demo site (Ctrl+3)"),
+        ("docs", "Docs", "The documentation, as a site (Ctrl+4)"),
+    ]
+
+    def _rail(self) -> QFrame:
+        """The four pages, down the left of the window."""
+        rail = QFrame()
+        rail.setObjectName("rail")
+        column = QVBoxLayout(rail)
+        column.setContentsMargins(6, 14, 6, 14)
+        column.setSpacing(6)
+        logo = QLabel()
+        logo.setPixmap(QIcon(str(icon_svg())).pixmap(QSize(30, 30)))
+        logo.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        logo.setToolTip(f"interCEde, read from {self.repo}")
+        column.addWidget(logo)
+        column.addSpacing(12)
+        self.rail_buttons: list[QToolButton] = []
+        for page, (name, text, tip) in enumerate(self.PAGES):
             button = QToolButton()
+            button.setObjectName("nav")
             button.setText(text)
             button.setToolTip(tip)
             button.setProperty("icon_name", name)
             button.setProperty("page", page)
             button.setCheckable(True)
             button.setChecked(page == 0)
-            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-            button.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+            button.setIconSize(QSize(22, 22))
+            button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
             button.setCursor(Qt.CursorShape.PointingHandCursor)
             button.clicked.connect(lambda _=False, page=page: self.show_page(page))
-            row.addWidget(button)
-            self.mode_buttons.append(button)
-        return frame
+            column.addWidget(button)
+            self.rail_buttons.append(button)
+        column.addStretch(1)
+        return rail
 
     def show_page(self, page: int) -> None:
         self.pages.setCurrentIndex(page)
-        for button in self.mode_buttons:
+        for button in self.rail_buttons:
             button.setChecked(button.property("page") == page)
+            colour = (
+                self.colours["accent"] if button.isChecked() else self.colours["ink-2"]
+            )
+            button.setIcon(icon(button.property("icon_name"), colour, 22))
         if page == 1:
             self.trace_page.start(self.model)
+        elif page == 2:
+            self.present_page.start()
+        elif page == 3:
+            self.docs_page.start(self.model)
+
+    def read_again(self) -> None:
+        """F5: what the page shown reads again."""
+        page = self.pages.currentIndex()
+        if page == 2:
+            self.present_page.reload()
+        elif page == 3:
+            self.docs_page.refresh()
+        else:
+            self.reader.read()
+
+    def show_class(self, name: str) -> None:
+        """A class named by the presentation or the docs, in the diagram."""
+        self.show_page(0)
+        if name:
+            self.go_name(name)
+
+    def follow(self, url: QUrl) -> None:
+        """A link in a class's panel: another class, its file, or a page of the docs."""
+        if url.scheme() == "doc":
+            self.show_page(3)
+            self.docs_page.open_doc(url.path())
+        else:
+            self.go(url.path())
+
+    def toggle_full_screen(self) -> None:
+        """Full screen for presenting: the rail and the bars give way to the page."""
+        full = not self.isFullScreen()
+        self.rail.setVisible(not full)
+        self.present_page.bar.setVisible(not full)
+        if full:
+            self.showFullScreen()
+        else:
+            self.showNormal()
 
     def show_path(
         self, order: dict[str, int], calls: list[dict[str, Any]], title: str
@@ -1180,6 +1271,7 @@ class Window(QMainWindow):
         self.reader.stop()
         self.layouter.stop()
         self.tracer.stop()
+        self.present_page.stop()
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 (Qt's name)
         self.stored.setValue("geometry", self.saveGeometry())

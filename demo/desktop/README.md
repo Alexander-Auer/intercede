@@ -1,9 +1,15 @@
-# The class diagram as a desktop app
+# The desktop app
 
-The demo's class diagram (`/classes`) as an app of its own: every class in `intercede`, read from
-a checkout, with everything the web page does. It is quicker because Graphviz lays out the diagram
-and Qt draws it, and it stays current: it reads the code again whenever a file under
-`src/intercede` changes or another branch is checked out.
+interCEde on the desktop, read from a checkout. A rail on the left switches between four pages
+(**Ctrl+1** to **Ctrl+4**):
+
+- **Classes:** the demo's class diagram (`/classes`), with everything the web page does. It is
+  quicker because Graphviz lays out the diagram and Qt draws it, and it stays current: it reads
+  the code again whenever a file under `src/intercede` changes or another branch is checked out.
+- **Trace:** one call followed through the code and back ([Trace a call](#trace-a-call)).
+- **Present:** the presentation, the demo site of `pixi run demo`, in the app
+  ([The presentation](#the-presentation)).
+- **Docs:** the documentation, as a site ([The docs](#the-docs)).
 
 ## Install
 
@@ -14,8 +20,8 @@ python3 demo/desktop/install.py
 ```
 
 This copies the app to `~/.local/share/intercede-classes/` with an environment of its own (Python,
-PySide6 and Graphviz, from conda-forge through `pixi`), and adds the `intercede-classes` command and
-*interCEde classes* to the app menu. Since the app is copied out of `demo/`, it keeps working when
+PySide6 with Qt WebEngine, Graphviz, Markdown and Pygments, from conda-forge through `pixi`), and
+adds the `intercede-classes` command and *interCEde* to the app menu. Since the app is copied out of `demo/`, it keeps working when
 another branch is checked out: it reads the code of whatever branch is checked out in that
 checkout.
 
@@ -25,7 +31,7 @@ To update the app after a change to `demo/desktop/`, run the installer again.
 `intercede-classes --class SubmissionSpec` opens a class directly (as `/classes#SubmissionSpec`
 does), and `--repo PATH` reads another checkout.
 
-## What it does
+## The class diagram
 
 The same as the web page: areas and their *only*, fields and methods, private members, "uses"
 arrows, exceptions; find a class; a class's panel with its docstring, fields, methods and
@@ -69,6 +75,47 @@ process is recorded where it leaves (a program started, `httpx`, `asyncssh`), wh
 sends it. Every function of `intercede` that runs is recorded with Python's `sys.monitoring`, in
 the checkout's own Python (`trace.py`). The trace is recorded again when the code changes.
 
+## The presentation
+
+**Present** shows the demo site (see [../README.md](../README.md)), the same pages as in a
+browser. The first time the page is opened, the app starts the demo's server from the checkout, as
+`pixi run demo` does (`.pixi/envs/demo`, port 8470), and stops it when the app closes; on Linux
+the server also ends when the app crashes, so none is left behind. A server already running on
+that port, started by hand, is used as it is and left running.
+
+- The bar above it says whether the server runs. **Restart server** starts it again with the code
+  as it is now: after a change to the code or another branch, the bar says a restart is due (it
+  never restarts by itself, so a talk is not interrupted). The code button shows the server's
+  output; it opens by itself when the server stops.
+- Without the demo environment, the page offers to install it (`pixi install -e demo`). On a
+  branch without `demo/`, it says so.
+- The site's **Classes** opens the class in the app's diagram; a link to another site opens in the
+  browser; the site follows the app's theme.
+- **F11** (or the last button) shows only the site, full screen, for presenting; **Ctrl+=**,
+  **Ctrl+-** and **Ctrl+0** zoom it, for a projector. **F5** reloads it. The site's own keys
+  (←/→, 1–9, Esc) work as in a browser.
+
+Qt WebEngine draws in software (`--disable-gpu`): from this environment its GPU process cannot use
+the desktop's graphics drivers and crashes. To try otherwise, set `QTWEBENGINE_CHROMIUM_FLAGS`.
+
+## The docs
+
+**Docs** shows the checkout's Markdown as a documentation site: everything under `docs/`, the
+pages `mkdocs` builds, and the READMEs and the changelog elsewhere in the repository.
+
+- **On the left**, the pages in the order each folder's `index.md` links to them; a page its
+  index does not link to comes after. **Search** (Ctrl+F) finds pages by the start of a word, the
+  whole phrase first, and marks it on the page.
+- **On the right**, the page's headings; the one you are reading is marked as you scroll.
+- **Links**: to another page, it opens here (**Alt+←/→** back and forward); to a file of the
+  repository, the file opens in the editor; to another site, the browser. A class name in
+  backticks, such as `SubmissionSpec`, opens the class in the diagram, and a class's panel there
+  lists the pages that name it.
+- **The API reference**: where `mkdocstrings` would put a module's API (`::: intercede.models`),
+  the page shows that module's classes as the diagram read them, with their fields and methods.
+- **It follows the files**: a page is shown again when its file is saved, so it also previews an
+  edit; **Ctrl+E** opens the page in the editor.
+
 ## Why it is quick
 
 | | web page | app |
@@ -100,7 +147,11 @@ Measured on the development laptop, with the 84 classes of the package.
 | `style.py` | the look: the colours of `static/style.css`, fonts, icons, the stylesheet, the switch |
 | `widgets.py` | the canvas and its floating controls, the code view, an area's row |
 | `work.py` | reading the code and laying it out, in processes of their own, and the layouts kept |
-| `window.py` | the window: what is drawn, the class panel, following the code |
+| `docsite.py` | the docs: finding, ordering, searching and rendering the Markdown; no Qt, tested on its own |
+| `docs.py` | the Docs page |
+| `present.py` | the Presentation page, and starting the demo's server |
+| `web.py` | the web view both use, which hands links to the app |
+| `window.py` | the window: the rail, what is drawn, the class panel, following the code |
 | `install.py` | the installer |
 | `pixi.toml` | the app's environment |
 
@@ -111,5 +162,6 @@ relations.
 
 ```sh
 pixi run -e demo demo-test                                                     # diagram.py
-pixi run --manifest-path demo/desktop/pixi.toml pytest demo/tests/test_desktop_window.py
+pixi run --manifest-path demo/desktop/pixi.toml pytest demo/tests/test_desktop_window.py \
+    demo/tests/test_desktop_docs.py
 ```

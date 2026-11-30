@@ -184,6 +184,10 @@ _ICONS = {
     "expand": '<path d="M7 9.5l5 5 5-5"/>',
     "collapse": '<path d="M7 14.5l5-5 5 5"/>',
     "play": '<path d="M8 5.5v13l10.5-6.5z"/>',
+    "present": '<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M10 7.8v5l4.2-2.5z"/>'
+    '<path d="M12 16.5v3.5M8 20h8"/>',
+    "docs": '<path d="M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5'
+    'C17 4.5 14 5 12 6.5zM12 6.5v13"/>',
 }
 
 
@@ -272,6 +276,17 @@ def stylesheet(c: dict[str, str], check_svg: Path) -> str:
                                     color: {c["ink-2"]}; }}
     QFrame#segmented QToolButton:checked {{ background: {c["panel"]}; color: {c["ink"]};
                                             border: 1px solid {c["line"]}; }}
+    QFrame#rail {{ background: {c["panel"]}; border-right: 1px solid {c["line-2"]}; }}
+    QToolButton#nav {{ min-width: 58px; padding: 8px 2px 6px; border-radius: 10px; font-size: 11px;
+                       font-weight: 600; color: {c["ink-2"]}; }}
+    QToolButton#nav:checked {{ background: {selected}; color: {c["accent"]}; }}
+    QFrame#bar {{ background: {c["panel"]}; border-bottom: 1px solid {c["line-2"]}; }}
+    QLabel#crumbs {{ color: {c["ink-2"]}; }}
+    QListWidget {{ background: transparent; border: none; outline: 0; }}
+    QListWidget::item {{ padding: 4px 6px; border-radius: 6px; color: {c["ink-2"]}; }}
+    QListWidget::item:hover {{ background: {hover}; }}
+    QListWidget::item:selected {{ background: {selected}; color: {c["ink"]}; }}
+    QListWidget#hits::item {{ padding: 0px; margin-bottom: 2px; }}
     QTreeWidget {{ background: {c["panel"]}; border: none; outline: 0; }}
     QTreeWidget::item {{ padding: 3px 2px; border-radius: 5px; }}
     QTreeWidget::item:hover {{ background: {hover}; }}

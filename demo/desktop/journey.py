@@ -393,7 +393,11 @@ class TracePage(QWidget):
         for button in self.backend_group.buttons():
             button.setChecked(button.property("backend") == name)
         about = html.escape(backend["about"])
-        if backend.get("running") is False:
+        if "problem" in backend:
+            about += (
+                f"<br><br><b>Cannot be traced.</b> {html.escape(backend['problem'])}"
+            )
+        elif backend.get("running") is False:
             about += (
                 "<br><br><b>Not running.</b> Start it from the checkout with<br>"
                 f"<span style='font-family:monospace'>{html.escape(backend['start'])}</span>"
@@ -415,7 +419,8 @@ class TracePage(QWidget):
         self.run_button.setText(f"  Trace {operation}()")
 
     def run(self) -> None:
-        if not self.backend:
+        backend = next((b for b in self.backends if b["name"] == self.backend), None)
+        if backend is None or self.operation not in backend["operations"]:
             return
         self.run_button.setEnabled(False)
         self.result.setText(f"Starting {self.operation}()…")
