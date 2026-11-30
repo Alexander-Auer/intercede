@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from intercede.auth import (
+    APIKey,
     BearerToken,
     Credential,
     CredentialProvider,
@@ -27,6 +28,7 @@ EVERY_KIND: dict[type[Credential], Credential] = {
     BearerToken: BearerToken(value=SECRET),
     SSHPrivateKey: SSHPrivateKey(pem=SECRET.encode(), passphrase=SECRET),
     SSHPassword: SSHPassword(value=SECRET),
+    APIKey: APIKey(key="dirac", secret=SECRET),
 }
 
 

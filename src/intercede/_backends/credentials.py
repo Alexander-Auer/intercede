@@ -13,6 +13,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 
 from intercede.auth.models import (
+    APIKey,
     BearerToken,
     Credential,
     CredentialRequirements,
@@ -24,6 +25,7 @@ from intercede.config import (
     ARCConfig,
     BackendConfig,
     BatchSSHConfig,
+    CloudConfig,
     HTCondorCEConfig,
 )
 from intercede.exceptions import AuthenticationError, InterCEdeError
@@ -76,6 +78,9 @@ def credential_requirements(
             resource=f"{config.user}@{config.host}:{config.port}",
             kind=AUTH_KINDS[config.auth],
         )
+    if isinstance(config, CloudConfig):
+        # The cloud's API is the resource: its key and secret are the account's.
+        return CredentialRequirements(resource=config.endpoint, kind=APIKey)
     return None
 
 

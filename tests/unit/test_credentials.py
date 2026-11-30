@@ -17,6 +17,7 @@ from intercede._backends.credentials import (
     refresh_if_stale,
 )
 from intercede.auth import (
+    APIKey,
     BearerToken,
     Credential,
     CredentialRequirements,
@@ -247,6 +248,21 @@ class TestCredentialRequirements:
         assert requirements is not None
         assert requirements.kind is kind
         assert requirements.resource == "dirac@batch.example.org:2222"
+
+    def test_a_cloud_asks_for_a_key_for_its_endpoint(self):
+        config = validate_config(
+            {
+                "kind": "cloud",
+                "endpoint": "https://one.example.org:2633/RPC2",
+                "driver": "opennebula",
+                "vm_image": "name:alma9",
+                "vm_flavor": "name:small",
+            }
+        )
+        requirements = credential_requirements(config)
+        assert requirements is not None
+        assert requirements.kind is APIKey
+        assert requirements.resource == "https://one.example.org:2633/RPC2"
 
     @pytest.mark.parametrize(
         "data",

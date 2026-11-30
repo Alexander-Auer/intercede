@@ -21,6 +21,7 @@ from pydantic import (
 from intercede.models import _Model
 
 __all__ = [
+    "APIKey",
     "BearerToken",
     "Credential",
     "CredentialRequirements",
@@ -71,6 +72,21 @@ class SSHPassword(Credential):
 
     value: SecretStr
     """The password itself."""
+
+
+class APIKey(Credential):
+    """A key and its secret for a cloud's API.
+
+    What they are depends on the cloud: a user name and password, or the ID
+    and secret of an application credential.
+    """
+
+    key: str
+    """Whose credential it is: the user name or the credential's ID. Not a
+    secret, but it comes with the secret, so it is never configuration."""
+
+    secret: SecretStr
+    """The password or secret itself."""
 
 
 # --------------------------------------------------------------------------
