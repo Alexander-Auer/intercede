@@ -260,8 +260,14 @@ def _address(backend: dict[str, Any]) -> tuple[str, int] | None:
     """Where a configuration says its resource listens, when it says so.
 
     An ``endpoint`` is a URL or ``host:port``; otherwise a ``host`` and its
-    ``port``. Without a port it gives, there is nothing to check.
+    ``port``. Without a port it gives, there is nothing to check. With a
+    ``jump_host``, that is where this host connects: the ``host`` is reached
+    through it, under a name only the jump host may know.
     """
+    if backend.get("jump_host"):
+        address = str(backend["jump_host"]).rpartition("@")[2]
+        host, _, port = address.partition(":")
+        return host, int(port or 22)
     if "endpoint" in backend:
         endpoint = str(backend["endpoint"])
         url = urlsplit(endpoint if "://" in endpoint else f"//{endpoint}")
