@@ -21,6 +21,11 @@ stacks:
     versions: [lts, latest]
     markers: "scheduler and htcondor"
 
+  - id: ssh-jump-htcondor
+    compose: htcondor
+    configs: [basic]
+    markers: "scheduler and htcondor" # one version: the jump host is the transport's, not the pool's
+
   - id: local-htcondor
     compose: htcondor
     configs: [basic]
