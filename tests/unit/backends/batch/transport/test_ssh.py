@@ -26,7 +26,11 @@ from intercede.auth import (
     StaticCredentials,
 )
 from intercede.config import BatchSSHConfig
-from intercede.exceptions import AuthenticationError, ResourceUnavailableError
+from intercede.exceptions import (
+    AuthenticationError,
+    CredentialUnavailableError,
+    ResourceUnavailableError,
+)
 
 from ._sshd import SSHD
 
@@ -150,7 +154,9 @@ class TestLogin:
         else:
             key = SSHPrivateKey(pem=key.pem, passphrase=WRONG)
         async with transport(sshd.config(), key) as ssh:
-            with pytest.raises(AuthenticationError, match="cannot be read") as caught:
+            with pytest.raises(
+                CredentialUnavailableError, match="cannot be read"
+            ) as caught:
                 await echo(ssh)
         assert key.pem.get_secret_value().decode() not in str(caught.value)
 
@@ -218,7 +224,7 @@ class TestAgent:
     async def test_an_agent_without_keys_is_refused(self, sshd: SSHD, agent: FakeAgent):
         agent.keys = []
         async with transport(sshd.config(auth="agent")) as ssh:
-            with pytest.raises(AuthenticationError, match="holds no keys"):
+            with pytest.raises(CredentialUnavailableError, match="holds no keys"):
                 await echo(ssh)
 
     async def test_no_agent_is_refused(
@@ -226,5 +232,5 @@ class TestAgent:
     ):
         monkeypatch.delenv("SSH_AUTH_SOCK", raising=False)
         async with transport(sshd.config(auth="agent")) as ssh:
-            with pytest.raises(AuthenticationError, match="no SSH agent"):
+            with pytest.raises(CredentialUnavailableError, match="no SSH agent"):
                 await echo(ssh)
