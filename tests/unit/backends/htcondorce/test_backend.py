@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +30,12 @@ from intercede import (
 )
 from intercede._backends.batch.protocols import CommandResult
 from intercede._backends.monolith.htcondorce import HTCondorCEBackend
-from intercede.auth import BearerToken, StaticCredentials
+from intercede.auth import (
+    BearerToken,
+    Credential,
+    CredentialRequirements,
+    StaticCredentials,
+)
 
 from ._fake_condor import SPEC, TOKEN, FakeCondor, handle, make, ok, settings
 
@@ -447,3 +453,68 @@ class TestOutput:
         for outcome in (first[h], second[h]):
             assert outcome.ok and outcome.value is not None
             assert outcome.value.files["result.txt"].read_bytes() == b"42"
+
+
+class Asking(StaticCredentials):
+    """Hands out the test's token, and records what it was asked for."""
+
+    def __init__(self) -> None:
+        super().__init__([BearerToken(value=TOKEN)])
+        self.asked: list[CredentialRequirements] = []
+
+    async def get(self, requirements: CredentialRequirements) -> Credential:
+        self.asked.append(requirements)
+        return await super().get(requirements)
+
+
+class TestTokens:
+    async def test_each_operation_asks_for_its_own_token(
+        self, condor: FakeCondor, workdir: Path
+    ):
+        provider = Asking()
+        async with HTCondorCEBackend(
+            settings(), provider, runner=condor, workdir=workdir
+        ) as ce:
+            submission = await ce.submit(SPEC)
+            await ce.get_status(list(submission.handles.values()))
+            await ce.get_status(list(submission.handles.values()))  # asked again
+        assert [requirements.scopes for requirements in provider.asked] == [
+            {"compute.create", "compute.modify"},
+            {"compute.read"},
+            {"compute.read"},
+        ]
+        assert {requirements.audience for requirements in provider.asked} == {
+            "ce.example.org:9619"
+        }
+
+    @pytest.mark.parametrize("operation", ["kill", "purge"])
+    async def test_kill_and_purge_read_and_cancel_with_one_kind_of_token(
+        self, condor: FakeCondor, workdir: Path, operation: str
+    ):
+        provider = Asking()
+        async with HTCondorCEBackend(
+            settings(), provider, runner=condor, workdir=workdir
+        ) as ce:
+            submission = await ce.submit(SPEC)
+            provider.asked.clear()
+            await getattr(ce, operation)(list(submission.handles.values()))
+        assert provider.asked  # the states are read, then the job is removed
+        assert {requirements.scopes for requirements in provider.asked} == {
+            frozenset({"compute.read", "compute.cancel"})
+        }
+
+    async def test_output_reads_with_a_token_that_lasts_the_transfer(
+        self, condor: FakeCondor, workdir: Path, tmp_path: Path
+    ):
+        provider = Asking()
+        async with HTCondorCEBackend(
+            settings(), provider, runner=condor, workdir=workdir
+        ) as ce:
+            h = (await ce.submit(SPEC)).handles[0]
+            condor.finish(h.id)
+            provider.asked.clear()
+            assert (await ce.get_output([h], tmp_path))[h].ok
+        assert provider.asked  # the ads are read, then the output is transferred
+        assert {(r.scopes, r.valid_for) for r in provider.asked} == {
+            (frozenset({"compute.read"}), timedelta(hours=1))
+        }
