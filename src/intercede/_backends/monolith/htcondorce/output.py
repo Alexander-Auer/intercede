@@ -15,7 +15,7 @@ from typing import Any
 
 from intercede._backends._htcondor import status
 from intercede._backends.common import ACTIVE, in_parallel
-from intercede._backends.credentials import READ_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.htcondorce import collect
 from intercede._backends.monolith.htcondorce.jobs import Jobs
 from intercede._backends.monolith.htcondorce.session import CondorSession, failure
@@ -46,9 +46,14 @@ class OutputCollector:
         """Collect each finished job's output; see ``OutputRetriever.get_output``."""
         jobs = self._jobs
         ids = jobs.ids(handles)
-        queued = await jobs.ads(ids, _OUTPUT_ATTRIBUTES, history=False)
+        queued = await jobs.ads(
+            ids, _OUTPUT_ATTRIBUTES, history=False, operation=Operation.OUTPUT
+        )
         gone = await jobs.ads(
-            [i for i in ids if i not in queued], status.STATE_ATTRIBUTES, history=True
+            [i for i in ids if i not in queued],
+            status.STATE_ATTRIBUTES,
+            history=True,
+            operation=Operation.OUTPUT,
         )
 
         results: dict[JobHandle, OpOutcome[JobOutput]] = {}
@@ -76,7 +81,7 @@ class OutputCollector:
                 ready.append((handle, ad))
 
         if ready:
-            async with jobs.session(READ_SCOPES) as session:
+            async with jobs.session(Operation.OUTPUT) as session:
                 collected = await in_parallel(
                     (self._collect(session, handle, ad, dest) for handle, ad in ready),
                     PARALLEL_TRANSFERS,

@@ -27,7 +27,7 @@ from typing import Any, Self, TypeVar
 import asyncssh
 
 from intercede._backends.batch.protocols import Command, CommandResult, Transport
-from intercede._backends.credentials import credential_requirements, refresh_if_stale
+from intercede._backends.credentials import credential_requirements, get_credential
 from intercede.auth.models import Credential, SSHPassword, SSHPrivateKey
 from intercede.auth.protocols import CredentialProvider
 from intercede.config import BatchSSHConfig
@@ -57,7 +57,6 @@ class SSHTransport:
         self._settings = settings
         self._provider = credentials
         self.resource = f"{settings.user}@{settings.host}:{settings.port}"
-        self._credential: Credential | None = None
         # The jump host first, if there is one; the resource last.
         self._hops: list[asyncssh.SSHClientConnection] = []
         self._connecting = asyncio.Lock()
@@ -231,13 +230,12 @@ class SSHTransport:
         await _close(hops)
 
     async def _fresh(self) -> Credential | None:
+        # Asked at every login, and not kept: the provider decides whether a key
+        # or password is reused.
         requirements = credential_requirements(self._settings)
         if requirements is None:  # the agent holds the key
             return None
-        self._credential = await refresh_if_stale(
-            self._credential, requirements, self._provider
-        )
-        return self._credential
+        return await get_credential(self._provider, requirements)
 
     @contextmanager
     def _errors(self, action: str, timeout: float) -> Generator[None, None, None]:
@@ -297,7 +295,7 @@ def connect_options(
         "connect_timeout": settings.connect_timeout_s,
     }
     if settings.auth == "password":
-        assert isinstance(credential, SSHPassword)  # refresh_if_stale checked the kind
+        assert isinstance(credential, SSHPassword)  # get_credential checked the kind
         return {
             **options,
             "client_keys": None,  # neither ~/.ssh nor the agent
@@ -305,9 +303,7 @@ def connect_options(
             "preferred_auth": ["keyboard-interactive", "password"],
         }
     if settings.auth == "key":
-        assert isinstance(
-            credential, SSHPrivateKey
-        )  # refresh_if_stale checked the kind
+        assert isinstance(credential, SSHPrivateKey)  # get_credential checked the kind
         passphrase = (
             credential.passphrase.get_secret_value() if credential.passphrase else None
         )
