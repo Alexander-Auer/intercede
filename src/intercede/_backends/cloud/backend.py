@@ -16,7 +16,6 @@ from intercede._backends.cloud.driver import Driver
 from intercede._backends.cloud.jobs import Jobs
 from intercede._backends.cloud.opennebula import OpenNebula
 from intercede._backends.cloud.submit import JobSubmitter
-from intercede._backends.credentials import CredentialCache
 from intercede.auth.protocols import CredentialProvider
 from intercede.config import CloudConfig
 from intercede.exceptions import InterCEdeError, RegistryError
@@ -31,7 +30,7 @@ from intercede.models import (
 from intercede.protocols import JobBackend, Killable, Purgeable
 
 # The clouds a configuration's ``driver`` can name.
-DRIVERS: dict[str, Callable[[CloudConfig, CredentialCache], Driver]] = {
+DRIVERS: dict[str, Callable[[CloudConfig, CredentialProvider], Driver]] = {
     "opennebula": OpenNebula,
 }
 
@@ -54,8 +53,7 @@ class CloudBackend:
             raise RegistryError(
                 f"no cloud driver {settings.driver!r}; available: {', '.join(sorted(DRIVERS))}"
             )
-        self._credentials = CredentialCache(credentials)
-        self._driver = DRIVERS[settings.driver](settings, self._credentials)
+        self._driver = DRIVERS[settings.driver](settings, credentials)
         self._jobs = Jobs(self._driver)
         self._submitter = JobSubmitter(self._jobs)
         self._canceller = JobCanceller(self._jobs)
@@ -69,8 +67,8 @@ class CloudBackend:
 
         Args:
             settings: The cloud's validated configuration.
-            credentials: The consumer's provider, asked for the cloud's key when an
-                operation first needs it.
+            credentials: The consumer's provider, asked for the cloud's key for
+                every call to its API.
 
         Returns:
             A new backend, not yet opened.
@@ -94,10 +92,9 @@ class CloudBackend:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        # Idempotent. The key is dropped, and what was looked up with it.
+        # Idempotent. What was looked up is dropped; no key is held.
         self._closed = True
         self._driver.close()
-        self._credentials.clear()
 
     def _check_usable(self) -> None:
         if self._closed:

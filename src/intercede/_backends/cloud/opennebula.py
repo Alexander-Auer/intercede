@@ -32,8 +32,9 @@ from urllib.parse import urlsplit
 
 from intercede._backends.cloud.driver import Flavor, State
 from intercede._backends.common import in_parallel
-from intercede._backends.credentials import CredentialCache, credential_requirements
+from intercede._backends.credentials import credential_requirements, get_credential
 from intercede.auth.models import APIKey
+from intercede.auth.protocols import CredentialProvider
 from intercede.config import CloudConfig
 from intercede.exceptions import (
     AuthenticationError,
@@ -131,7 +132,7 @@ class OpenNebula:
     boot = BOOT
     report = REPORT
 
-    def __init__(self, settings: CloudConfig, credentials: CredentialCache) -> None:
+    def __init__(self, settings: CloudConfig, credentials: CredentialProvider) -> None:
         """Check what the configuration asks of OpenNebula; no I/O.
 
         Raises:
@@ -155,7 +156,7 @@ class OpenNebula:
             )
         self.resource = settings.endpoint
         self._settings = settings
-        self._credentials = credentials
+        self._provider = credentials
         self._lookup: _Lookup | None = None
         self._looking_up = asyncio.Lock()
 
@@ -304,8 +305,8 @@ class OpenNebula:
         """
         requirements = credential_requirements(self._settings)
         assert requirements is not None  # a cloud always asks for a key
-        key = await self._credentials.fresh(requirements)
-        assert isinstance(key, APIKey)  # the cache checked the kind
+        key = await get_credential(self._provider, requirements)  # never kept
+        assert isinstance(key, APIKey)  # get_credential checked the kind
         session = f"{key.key}:{key.secret.get_secret_value()}"
         try:
             answer = await asyncio.to_thread(

@@ -13,7 +13,6 @@ from pathlib import Path
 from types import TracebackType
 from typing import Self
 
-from intercede._backends.credentials import CredentialCache
 from intercede._backends.monolith.htcondorce import staging
 from intercede._backends.monolith.htcondorce.cancel import JobCanceller
 from intercede._backends.monolith.htcondorce.jobs import Jobs
@@ -51,9 +50,8 @@ class HTCondorCEBackend:
     ) -> None:
         # Construction is cheap and does no I/O.
         self._settings = settings
-        self._credentials = CredentialCache(credentials)  # a token per scope set
         self._jobs = Jobs(
-            settings, self._credentials, runner, workdir or staging.default_workdir()
+            settings, credentials, runner, workdir or staging.default_workdir()
         )
         self._submitter = JobSubmitter(settings, self._jobs)
         self._collector = OutputCollector(settings, self._jobs)
@@ -68,8 +66,8 @@ class HTCondorCEBackend:
 
         Args:
             settings: The CE's validated configuration.
-            credentials: The consumer's provider, asked for a token when an
-                operation first needs one.
+            credentials: The consumer's provider, asked for a token at the
+                start of every operation.
 
         Returns:
             A new backend, not yet opened.
@@ -93,9 +91,8 @@ class HTCondorCEBackend:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        # Idempotent. Cached tokens are dropped; they were never written anywhere.
+        # Idempotent. No token is held: each operation asks for its own.
         self._closed = True
-        self._credentials.clear()
 
     def _check_usable(self) -> None:
         if self._closed:

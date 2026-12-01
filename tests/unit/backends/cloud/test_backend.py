@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from intercede import (
+    AuthenticationError,
     ConfigurationError,
     ContainerSpec,
     CopyVars,
@@ -29,7 +30,12 @@ from intercede import (
     registry,
 )
 from intercede._backends.cloud import CloudBackend
-from intercede.auth import APIKey, StaticCredentials
+from intercede.auth import (
+    APIKey,
+    Credential,
+    CredentialRequirements,
+    StaticCredentials,
+)
 from intercede.models import JobHandle, Resources, SubmissionSpec
 
 from ._fake_one import KEY, SECRET, VM, FakeOne
@@ -261,6 +267,23 @@ class TestKillAndPurge:
         outcome = (await getattr(cloud, operation)([job]))[job]
         assert not outcome.ok and outcome.reason == "unknown job"
         assert one.actions == []
+
+
+class TestCredentials:
+    async def test_the_key_is_asked_for_at_every_call(self, config: dict[str, Any]):
+        # Nothing is kept: a secret the provider changed is used at the next call.
+        class Changing(StaticCredentials):
+            secret = SECRET
+
+            async def get(self, requirements: CredentialRequirements) -> Credential:
+                return APIKey(key=KEY, secret=self.secret)
+
+        provider = Changing()
+        async with registry.get_backend(config, provider) as cloud:
+            handle = await started(cloud)  # type: ignore[arg-type]
+            provider.secret = "changed"  # noqa: S105  (not the fake's)
+            with pytest.raises(AuthenticationError):
+                await cloud.get_status([handle])
 
 
 class TestRefused:
