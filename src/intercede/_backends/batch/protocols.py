@@ -69,6 +69,8 @@ class Transport(Protocol):
             ResourceUnavailableError: The resource could not be reached, or
                 the command did not finish within ``timeout``.
             AuthenticationError: The resource rejected the credentials.
+            CredentialUnavailableError: The credential provider gave no usable
+                credential.
 
         """
         ...
