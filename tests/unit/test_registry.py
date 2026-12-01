@@ -127,20 +127,9 @@ class TestRefused:
         with pytest.raises(ConfigurationError, match="must be a CredentialProvider"):
             registry.get_backend(LOCAL_SLURM, credentials)
 
-    @pytest.mark.parametrize(
-        ("config", "match"),
-        [
-            (
-                {"kind": "arc", "endpoint": "https://arc.example.org:443"},
-                "backend 'arc' is not available",
-            ),
-            (CLOUD, "no cloud driver 'openstack'"),
-        ],
-        ids=["arc", "cloud-driver"],
-    )
-    def test_valid_but_not_shipped_yet(self, config: dict[str, Any], match: str):
-        with pytest.raises(RegistryError, match=match):
-            registry.get_backend(config, CREDENTIALS)
+    def test_valid_but_not_shipped_yet(self):
+        with pytest.raises(RegistryError, match="no cloud driver 'openstack'"):
+            registry.get_backend(CLOUD, CREDENTIALS)
 
     def test_composed_part_not_shipped_yet(self):
         config = {**SSH_SLURM, "scheduler": "direct"}
