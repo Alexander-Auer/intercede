@@ -1,7 +1,8 @@
 """What a backend sends to its resource, seen where it leaves the process.
 
 A backend reaches its resource through one of a few doors: it runs a program
-(a subprocess), or it makes an HTTP request (httpx). A composed backend goes
+(a subprocess), or it makes an HTTP request (httpx, or the standard library's
+http.client in a thread, as its XML-RPC client does). A composed backend goes
 through its transport, which the demo already wraps at the ``Transport``
 protocol. ``install()`` puts a watcher on each of the other doors, so a backend
 is traced without the demo knowing anything about it: whatever crosses a door
@@ -20,6 +21,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import http.client
+import io
 import json
 import os
 import sys
@@ -58,6 +61,7 @@ def install() -> None:
     _installed = True
     _watch_subprocesses()
     _watch_http()
+    _watch_blocking_http()
     sys.addaudithook(_refuse_other_connections)
 
 
@@ -295,6 +299,130 @@ def _watch_http() -> None:
         return response
 
     httpx.AsyncHTTPTransport.handle_async_request = handle_async_request  # type: ignore[method-assign]
+
+
+# -- an HTTP request made in a thread (http.client) -----------------------------------
+
+
+def _watch_blocking_http() -> None:
+    """Watch ``http.client``, which the standard library's clients (XML-RPC) use.
+
+    A backend makes such a request in a thread (``asyncio.to_thread``), which
+    carries the operation's context, so its step joins the operation that made it.
+    What is sent is kept as it is written to the connection; the step is recorded
+    once the answer has come, or, in a dry run, a stand-in answer instead.
+    """
+    original_send = http.client.HTTPConnection.send
+    original_getresponse = http.client.HTTPConnection.getresponse
+
+    def send(self: http.client.HTTPConnection, data: Any) -> None:
+        if not _watched():
+            return original_send(self, data)
+        if getattr(self, "_demo_started", None) is None:
+            self._demo_started = time.time()  # type: ignore[attr-defined]
+        if isinstance(data, bytes | bytearray):
+            self._demo_sent = getattr(self, "_demo_sent", b"") + bytes(data)  # type: ignore[attr-defined]
+        if _standing_in.get():
+            return None  # nothing leaves: no connection is even opened
+        return original_send(self, data)
+
+    def getresponse(self: http.client.HTTPConnection) -> http.client.HTTPResponse:
+        if not _watched():
+            return original_getresponse(self)
+        raw: bytes = getattr(self, "_demo_sent", b"")
+        started = getattr(self, "_demo_started", None) or time.time()
+        self._demo_sent, self._demo_started = b"", None  # type: ignore[attr-defined]
+        head, _, body = raw.partition(b"\r\n\r\n")
+        first, *header_lines = head.decode(errors="replace").split("\r\n")
+        method, _, rest = first.partition(" ")
+        target = rest.rpartition(" ")[0] or rest  # without "HTTP/1.1"
+        headers = {
+            name.strip().lower(): value.strip()
+            for name, _, value in (line.partition(":") for line in header_lines)
+        }
+        scheme = "https" if isinstance(self, http.client.HTTPSConnection) else "http"
+        sent = f"{method} {target}"
+        carried = _body("request body", body, headers.get("content-type"))
+        detail: dict[str, Any] = {
+            "method": method,
+            "url": f"{scheme}://{self.host}:{self.port}{target}",
+        }
+        if _standing_in.get():
+            response = _stand_in_response()
+            _ready_for_another(self)
+        else:
+            try:
+                response = original_getresponse(self)
+            except Exception as exc:
+                tracing.record(
+                    "http",
+                    method,
+                    started,
+                    {
+                        **detail,
+                        **tracing.exchange(sent, "failed", carried=carried),
+                        **tracing._raised(exc),
+                    },
+                )
+                raise
+        answer = _read_and_keep(response)
+        text = _readable(
+            answer.decode(errors="replace"), response.getheader("content-type")
+        )
+        tracing.record(
+            "http",
+            method,
+            started,
+            {
+                **detail,
+                "status": response.status,
+                **tracing.exchange(
+                    sent,
+                    f"{response.status} {response.reason}".strip(),
+                    said=text,
+                    carried=carried,
+                ),
+            },
+        )
+        return response
+
+    http.client.HTTPConnection.send = send  # type: ignore[method-assign]
+    http.client.HTTPConnection.getresponse = getresponse  # type: ignore[method-assign]
+
+
+class _Answer:
+    """What a socket would have read: the stand-in answer, as HTTP."""
+
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+
+    def makefile(self, mode: str) -> io.BytesIO:
+        return io.BytesIO(self._data)
+
+
+def _stand_in_response() -> http.client.HTTPResponse:
+    """A real ``HTTPResponse``: 200, with the stand-in answer as its body."""
+    body = STAND_IN_ANSWER.encode()
+    response = http.client.HTTPResponse(
+        _Answer(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)  # type: ignore[arg-type]
+    )
+    response.begin()
+    return response
+
+
+def _ready_for_another(connection: http.client.HTTPConnection) -> None:
+    """Let a connection that never sent anything take its next request."""
+    connection._HTTPConnection__state = http.client._CS_IDLE  # type: ignore[attr-defined]
+    connection._HTTPConnection__response = None  # type: ignore[attr-defined]
+
+
+def _read_and_keep(response: http.client.HTTPResponse) -> bytes:
+    """Read the whole answer, and leave it to be read again by the backend."""
+    answer = response.read()
+    response.fp = io.BytesIO(answer)  # type: ignore[assignment]
+    response.length = len(answer)
+    response.chunked = False
+    return answer
 
 
 def _body(name: str, content: bytes, content_type: str | None) -> list[dict[str, Any]]:

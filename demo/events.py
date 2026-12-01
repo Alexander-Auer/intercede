@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -18,6 +20,11 @@ REDACTED = "‹redacted›"
 # Secrets shorter than this are not searched for: replacing every "a" in a trace
 # would hide everything and protect nothing.
 MIN_SECRET = 6
+# A run of base64 (lines of it, as a heredoc holds it) long enough to hide a
+# secret; spaces end a run, so ordinary text is never taken for one.
+_BASE64_RUN = re.compile(r"[A-Za-z0-9+/][A-Za-z0-9+/=\r\n]{38,}[A-Za-z0-9+/=]")
+# How deep encodings inside encodings are opened: a file in a script in a template.
+_NESTING = 3
 
 
 class Redactor:
@@ -43,6 +50,14 @@ class Redactor:
             for secret in sorted(self._secrets, key=len, reverse=True):
                 if secret in value:
                     value = value.replace(secret, REDACTED)
+            # A secret base64-encoded inside something itself encoded (a file in
+            # a script a VM is given) shows in none of its registered forms.
+            value = _BASE64_RUN.sub(
+                lambda run: REDACTED
+                if self._hidden_in(run.group(), 1)
+                else run.group(),
+                value,
+            )
             if self._home and self._home != "/":
                 value = value.replace(self._home, "~")
             return value
@@ -51,6 +66,24 @@ class Redactor:
         if isinstance(value, list | tuple):
             return [self.scrub(item) for item in value]
         return value
+
+    def _hidden_in(self, run: str, depth: int) -> bool:
+        """Tell whether a base64 run decodes to a secret, at any depth up to ``_NESTING``."""
+        joined = re.sub(r"[\r\n]", "", run)
+        text = _decoded(joined)
+        if text is None:
+            # A text cut short (a long body, as shown) may end a run mid-block:
+            # its whole blocks still decode, and may still hold the secret.
+            whole = joined.rstrip("=")
+            text = _decoded(whole[: len(whole) - len(whole) % 4])
+        if text is None:  # not base64 after all
+            return False
+        if any(secret in text for secret in self._secrets):
+            return True
+        return depth < _NESTING and any(
+            self._hidden_in(inner.group(), depth + 1)
+            for inner in _BASE64_RUN.finditer(text)
+        )
 
 
 class Bus:
@@ -62,6 +95,9 @@ class Bus:
         self._taps: list[Callable[[dict[str, Any]], None]] = []
         # False while a recording plays: live events then reach no browser.
         self.live = True
+        # The loop the browsers listen on: an event published from another
+        # thread (a backend's blocking call) is handed to it.
+        self._loop: asyncio.AbstractEventLoop | None = None
 
     def publish(self, event: dict[str, Any], *, replayed: bool = False) -> None:
         """Redact ``event`` and send it to every subscriber and tap.
@@ -71,6 +107,13 @@ class Bus:
         """
         clean = self.redactor.scrub(event)
         clean.setdefault("t", time.time())
+        if self._loop is not None and not _running_on(self._loop):
+            with contextlib.suppress(RuntimeError):  # the loop has closed
+                self._loop.call_soon_threadsafe(self._deliver, clean, replayed)
+            return
+        self._deliver(clean, replayed)
+
+    def _deliver(self, clean: dict[str, Any], replayed: bool) -> None:
         if self.live or replayed:
             for queue in self._subscribers:
                 queue.put_nowait(clean)
@@ -86,8 +129,23 @@ class Bus:
     def listen(self) -> asyncio.Queue[dict[str, Any]]:
         """Return a queue that receives every event published from now on."""
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        self._loop = asyncio.get_running_loop()
         self._subscribers.add(queue)
         return queue
 
     def unlisten(self, queue: asyncio.Queue[dict[str, Any]]) -> None:
         self._subscribers.discard(queue)
+
+
+def _decoded(run: str) -> str | None:
+    try:
+        return base64.b64decode(run, validate=True).decode(errors="replace")
+    except ValueError:
+        return None
+
+
+def _running_on(loop: asyncio.AbstractEventLoop) -> bool:
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:  # no loop runs in this thread
+        return False

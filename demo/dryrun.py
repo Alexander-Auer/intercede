@@ -31,13 +31,7 @@ from demo import build, doors
 from demo.events import Bus
 from demo.tracing import Tracer
 from intercede._backends.batch.protocols import CommandResult
-from intercede.auth.models import (
-    BearerToken,
-    Credential,
-    CredentialRequirements,
-    SSHPassword,
-    SSHPrivateKey,
-)
+from intercede.auth.models import Credential, CredentialRequirements, SSHPrivateKey
 from intercede.config import validate_config
 from intercede.exceptions import ConfigurationError, SpecificationRejectedError
 from intercede.models import CopyVars, SubmissionSpec
@@ -86,12 +80,18 @@ class _DryRunProvider:
         return None
 
     async def get(self, requirements: CredentialRequirements) -> Credential:
-        if requirements.kind is SSHPrivateKey:
+        if requirements.kind is SSHPrivateKey:  # it must be a key that can be read
             key = asyncssh.generate_private_key("ssh-ed25519")
             return SSHPrivateKey(pem=key.export_private_key())
-        if requirements.kind is SSHPassword:
-            return SSHPassword(value="dry-run-password-not-a-real-one")
-        return BearerToken(value="dry-run-token-not-a-real-one")
+        # Any other kind, also one added later: every field it needs, made up.
+        kind = requirements.kind
+        return kind(
+            **{
+                name: f"dry-run-{name}-not-a-real-one"
+                for name, field in kind.model_fields.items()
+                if field.is_required()
+            }
+        )
 
 
 def targets() -> dict[str, tuple[str, dict[str, Any]]]:

@@ -75,6 +75,9 @@ def install(repo: Path) -> None:
     for name in APP_FILES:
         shutil.copy2(HERE / name, package / name)
     shutil.copy2(HERE.parent / "classes.py", package / "classes.py")
+    shutil.copy2(
+        HERE.parent / "events.py", package / "events.py"
+    )  # trace.py's redactor
     shutil.copy2(HERE.parent / "static" / "icon.svg", package / "icon.svg")
     shutil.copy2(HERE / "pixi.toml", home / "pixi.toml")
     (home / "launch.py").write_text(

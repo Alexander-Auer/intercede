@@ -315,3 +315,80 @@ def test_what_leaves_the_process_is_recorded_under_the_call_that_sent_it(
     assert command["kind"] == "command" and command["name"] == "echo hi"
     assert command["parent"] == run["id"] and command["call_line"] == 4
     assert command["returned"] == "exit 0: hi"
+
+
+@needs_monitoring
+def test_a_request_made_in_a_thread_is_recorded_under_its_call(tmp_path, monkeypatch):
+    """What an XML-RPC client does: http.client, in a thread the call waits for."""
+    import asyncio
+    import http.client
+    import importlib.util
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from demo.desktop import trace
+
+    for name in ("send", "getresponse"):  # put back after the test
+        monkeypatch.setattr(
+            http.client.HTTPConnection, name, getattr(http.client.HTTPConnection, name)
+        )
+
+    class Answers(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.send_header("Content-Length", "9")
+            self.end_headers()
+            self.wfile.write(b"<answer/>")
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Answers)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}/rpc"
+    package = tmp_path / "pkg"
+    package.mkdir()
+    (package / "work.py").write_text(
+        "import asyncio, urllib.request\n\n"
+        "def ask(url):\n"
+        "    with urllib.request.urlopen(url, data=b'<call/>') as response:\n"
+        "        return response.read()\n\n"
+        "async def run(url):\n"
+        "    return await asyncio.to_thread(ask, url)\n"
+    )
+    spec = importlib.util.spec_from_file_location("pkg_asks", package / "work.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    recorder = trace.Recorder(package)
+    trace.watch_blocking_http(recorder)
+    try:
+        with recorder:
+            answer = asyncio.run(module.run(url))
+    finally:
+        server.shutdown()
+        server.server_close()
+
+    assert answer == b"<answer/>"  # read by the caller, as without the trace
+    nodes = {n["name"]: n for n in recorder.nodes}
+    request = nodes[f"POST {url.replace('/rpc', '')}/rpc"]
+    assert (request["kind"], request["sent"]) == ("request", "<call/>")
+    assert (request["returned"], request["detail"]) == ("200 OK", "<answer/>")
+    assert request["parent"] == nodes["ask"]["id"]  # under the call, across the thread
+
+
+def test_no_credential_of_any_kind_shows_in_a_trace(capsys):
+    pytest.importorskip("intercede")
+    import base64
+
+    from demo.desktop import trace
+    from intercede.auth.models import APIKey
+
+    secret = "an-api-secret-that-must-never-show"  # noqa: S105  (a fake)
+    trace.never_shown(APIKey(key="dirac", secret=secret))
+    body = f"<param><string>dirac:{secret}</string></param>"
+    trace.show({"nodes": [{"sent": body}]})  # as main() prints a trace for the app
+    shown = capsys.readouterr().out
+    assert secret not in shown
+    assert base64.b64encode(secret.encode()).decode() not in shown

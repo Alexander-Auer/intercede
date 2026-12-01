@@ -31,7 +31,10 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import http.client
+import importlib.util
 import inspect
+import io
 import json
 import os
 import reprlib
@@ -286,6 +289,85 @@ def watch_http(recorder: Recorder) -> None:
     httpx.AsyncHTTPTransport.handle_async_request = recorded  # type: ignore[method-assign]
 
 
+def watch_blocking_http(recorder: Recorder) -> None:
+    """An HTTP request made with the standard library (http.client), in a thread, as XML-RPC does.
+
+    The thread carries the caller's context, so the request hangs under the call that made it.
+    """
+    send = http.client.HTTPConnection.send
+    getresponse = http.client.HTTPConnection.getresponse
+
+    def sending(self: http.client.HTTPConnection, data: Any) -> None:
+        if recorder.on and isinstance(data, bytes | bytearray):
+            self._trace_sent = getattr(self, "_trace_sent", b"") + bytes(data)  # type: ignore[attr-defined]
+        return send(self, data)
+
+    def answered(self: http.client.HTTPConnection) -> http.client.HTTPResponse:
+        raw: bytes = getattr(self, "_trace_sent", b"")
+        self._trace_sent = b""  # type: ignore[attr-defined]
+        head, _, body = raw.partition(b"\r\n\r\n")
+        method, _, rest = (
+            head.split(b"\r\n", 1)[0].decode(errors="replace").partition(" ")
+        )
+        target = rest.rpartition(" ")[0] or rest  # without "HTTP/1.1"
+        scheme = "https" if isinstance(self, http.client.HTTPSConnection) else "http"
+        node = recorder.external(
+            "request",
+            f"{method} {scheme}://{self.host}:{self.port}{target}",
+            body.decode(errors="replace")[:2000],
+        )
+        try:
+            response = getresponse(self)
+        except Exception as exc:
+            recorder.answered(node, f"failed: {exc}", failed=True)
+            raise
+        if node is not None:
+            answer = response.read()  # read whole, and left to be read again
+            response.fp = io.BytesIO(answer)  # type: ignore[assignment]
+            response.length, response.chunked = len(answer), False
+            recorder.answered(
+                node,
+                f"{response.status} {response.reason}".strip(),
+                answer.decode(errors="replace")[:2000],
+                failed=response.status >= 400,
+            )
+        return response
+
+    http.client.HTTPConnection.send = sending  # type: ignore[method-assign]
+    http.client.HTTPConnection.getresponse = answered  # type: ignore[method-assign]
+
+
+# -- what is never shown ------------------------------------------------------------------------
+
+
+def _redactor() -> Any:
+    """The demo's own redactor, from ``demo/events.py``, loaded by path.
+
+    This file runs in the checkout's Python, on whatever branch it is on, so it
+    loads the copy installed next to it, or the demo's own in a checkout.
+    """
+    here = Path(__file__).resolve().parent
+    for path in (here / "events.py", here.parent / "events.py"):
+        if path.is_file():
+            spec = importlib.util.spec_from_file_location("_demo_events", path)
+            assert spec is not None and spec.loader is not None
+            events = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(events)
+            return events.Redactor()
+    raise RuntimeError("events.py is missing: run demo/desktop/install.py again")
+
+
+REDACTOR = _redactor()
+
+
+def never_shown(credential: Any) -> None:
+    """Register every secret field of ``credential``, whatever its kind, with the redactor."""
+    for name in type(credential).model_fields:
+        value = getattr(credential, name)
+        if hasattr(value, "get_secret_value"):
+            REDACTOR.add(value.get_secret_value())
+
+
 def watch_ssh(recorder: Recorder) -> None:
     """A command run, or a file copied, over SSH, where asyncssh does it."""
     try:
@@ -479,6 +561,7 @@ def _build(target: str) -> Any:
         if section["type"] == "ssh-key":  # the host key the stack made at its start
             config["backend"]["known_hosts"] = (path / "known_hosts").read_text()
         credentials.append(_READERS[section["type"]](path))
+        never_shown(credentials[-1])
         certificates = (
             path / "certificates"
         )  # a TLS stack's CA, trusted as a grid host does
@@ -525,6 +608,7 @@ async def trace(target: str, operation: str) -> dict[str, Any]:
     recorder = Recorder(REPO / "src" / "intercede")
     watch_processes(recorder)
     watch_http(recorder)
+    watch_blocking_http(recorder)
     watch_ssh(recorder)
     backend = _build(target)
     outcome: dict[str, Any] = {}
@@ -576,29 +660,31 @@ async def trace(target: str, operation: str) -> dict[str, Any]:
     }
 
 
+def show(value: dict[str, Any]) -> None:
+    """Print ``value`` for the app, with every registered secret replaced: the one way out."""
+    json.dump(REDACTOR.scrub(value), sys.stdout)
+
+
 def main() -> int:
     if sys.version_info < (3, 12):
-        json.dump(
-            {"error": "tracing needs Python 3.12 or newer (sys.monitoring)"}, sys.stdout
-        )
+        show({"error": "tracing needs Python 3.12 or newer (sys.monitoring)"})
         return 1
     if sys.argv[1:] == ["--list"]:
-        json.dump({"backends": available()}, sys.stdout)
+        show({"backends": available()})
         return 0
     target, operation = sys.argv[1:3]
     if operation not in OPERATIONS:
-        json.dump({"error": f"unknown operation: {operation}"}, sys.stdout)
+        show({"error": f"unknown operation: {operation}"})
         return 1
     try:
-        json.dump(asyncio.run(trace(target, operation)), sys.stdout)
+        show(asyncio.run(trace(target, operation)))
     except Exception as exc:  # noqa: BLE001  (the app shows why)
         hint = "" if target == FAKE else f" Is the {target} stack up?"
-        json.dump(
+        show(
             {
                 "error": f"{type(exc).__name__}: {exc}.{hint}",
                 "trace": traceback.format_exc(limit=6),
-            },
-            sys.stdout,
+            }
         )
         return 1
     return 0

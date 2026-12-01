@@ -16,7 +16,12 @@ from demo.recording import Player, Recorder
 from demo.tracing import Tracer, TracingProvider, _current, traced_backend
 from intercede import CopyVars, SubmissionSpec, registry
 from intercede._backends.fake import FakeBackend
-from intercede.auth.models import BearerToken, CredentialRequirements, SSHPrivateKey
+from intercede.auth.models import (
+    APIKey,
+    BearerToken,
+    CredentialRequirements,
+    SSHPrivateKey,
+)
 from intercede.auth.providers import StaticCredentials
 
 TOKEN = "eyJhbGciOiJFUzI1NiJ9.a-token-that-must-never-show.c2lnbmF0dXJl"  # noqa: S105  (a fake)
@@ -26,6 +31,7 @@ KEY = (
     b"-----END OPENSSH PRIVATE KEY-----\n"
 )
 COPY_SECRET = b"pilot-secret-for-copy-zero-0123456789"
+API_SECRET = "an-api-secret-that-must-never-show"  # noqa: S105  (a fake)
 
 
 @pytest.fixture(autouse=True)
@@ -40,9 +46,16 @@ async def test_a_recording_holds_no_secret(recordings_here: Path):
     recorder = Recorder(bus)
     recorder.start({"type": "hello"})
 
-    # A provider hands out a token and a key: what any backend would ask for.
+    # A provider hands out a token, a key and an API key: whatever a backend asks for.
     provider = TracingProvider(
-        StaticCredentials([BearerToken(value=TOKEN), SSHPrivateKey(pem=KEY)]), tracer
+        StaticCredentials(
+            [
+                BearerToken(value=TOKEN),
+                SSHPrivateKey(pem=KEY),
+                APIKey(key="dirac", secret=API_SECRET),
+            ]
+        ),
+        tracer,
     )
     fake = traced_backend(FakeBackend(), "fake", "FAKE", tracer)
     async with provider, fake:
@@ -54,6 +67,7 @@ async def test_a_recording_holds_no_secret(recordings_here: Path):
             await provider.get(
                 CredentialRequirements(resource="login", kind=SSHPrivateKey)
             )
+            await provider.get(CredentialRequirements(resource="cloud", kind=APIKey))
         finally:
             _current.reset(token)
         # A copy's secret, submitted for real to the Fake...
@@ -69,6 +83,19 @@ async def test_a_recording_holds_no_secret(recordings_here: Path):
                 "message": f"tool said {TOKEN} and {COPY_SECRET.decode()}",
             }
         )
+        # A request body holding the API key, and a script, itself encoded, that
+        # writes the copy's secret from base64: as a VM's context carries them.
+        script = b"base64 -d > job/pilot.secret <<'EOF'\n" + base64.encodebytes(
+            COPY_SECRET
+        )
+        bus.publish(
+            {
+                "type": "alert",
+                "column": "fake",
+                "message": f"<string>dirac:{API_SECRET}</string>"
+                f"<CONTEXT>{base64.b64encode(script).decode()}</CONTEXT>",
+            }
+        )
 
     # The dry run stages the secret into files and hands a token to its backend.
     form = {"executable": "python3", "copies": 1, "secret": "pilot.secret"}
@@ -79,9 +106,12 @@ async def test_a_recording_holds_no_secret(recordings_here: Path):
     text = json.dumps(
         json.loads(gzip.decompress(path.read_bytes())), ensure_ascii=False
     )
-    for secret in (TOKEN, KEY.decode(), COPY_SECRET.decode()):
+    for secret in (TOKEN, KEY.decode(), COPY_SECRET.decode(), API_SECRET):
         assert secret not in text
         assert base64.b64encode(secret.encode()).decode() not in text
+    assert (
+        base64.b64encode(script).decode() not in text
+    )  # the secret two encodings deep
     for line in KEY.decode().splitlines()[1:-1]:
         assert line not in text
     assert REDACTED in text  # the alert was scrubbed, not dropped
@@ -172,3 +202,27 @@ def test_the_github_token_is_read_from_its_file_and_never_shown(
         {"type": "ci.status", "state": "failed", "message": f"401 for {secret}"}
     )
     assert secret not in json.dumps(seen)
+
+
+def test_ordinary_text_and_base64_without_a_secret_are_left_alone():
+    bus = Bus()
+    bus.redactor.add(COPY_SECRET)
+    blob = base64.b64encode(b"nothing secret in here, only a long enough text").decode()
+    text = f"an ordinary sentence, long enough to be mistaken for something {blob}"
+    assert bus.redactor.scrub(text) == text
+
+
+def test_a_secret_two_encodings_deep_is_hidden_even_when_cut_short():
+    bus = Bus()
+    bus.redactor.add(COPY_SECRET)
+    script = (
+        b"base64 -d > job/pilot.secret <<'EOF'\n"
+        + base64.encodebytes(COPY_SECRET)
+        + b"EOF\n"
+        + b"echo and more " * 100
+    )
+    outer = base64.b64encode(script).decode()
+    for shown in (outer, outer[:301]):  # whole, and cut mid-block as a long body is
+        assert bus.redactor.scrub(f"<CONTEXT>{shown}</CONTEXT>") == (
+            f"<CONTEXT>{REDACTED}</CONTEXT>"
+        )

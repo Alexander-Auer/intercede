@@ -24,14 +24,10 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Self
 
+from pydantic import SecretBytes, SecretStr
+
 from demo.events import Bus
-from intercede.auth.models import (
-    BearerToken,
-    Credential,
-    CredentialRequirements,
-    SSHPassword,
-    SSHPrivateKey,
-)
+from intercede.auth.models import Credential, CredentialRequirements
 from intercede.models import (
     CopyVars,
     JobHandle,
@@ -550,13 +546,14 @@ class TracingProvider:
 
 
 def register_credential(bus: Bus, credential: Credential) -> None:
-    """Make sure ``credential``'s secret material can never be published."""
-    if isinstance(credential, BearerToken | SSHPassword):
-        bus.redactor.add(credential.value.get_secret_value())
-    elif isinstance(credential, SSHPrivateKey):
-        bus.redactor.add(credential.pem.get_secret_value())
-        if credential.passphrase is not None:
-            bus.redactor.add(credential.passphrase.get_secret_value())
+    """Make sure ``credential``'s secret material can never be published.
+
+    Every secret field counts, whatever the kind: a kind added later is covered.
+    """
+    for name in type(credential).model_fields:
+        value = getattr(credential, name)
+        if isinstance(value, SecretStr | SecretBytes):
+            bus.redactor.add(value.get_secret_value())
 
 
 def _register_secrets(bus: Bus, copies: Any) -> None:
