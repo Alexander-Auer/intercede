@@ -128,14 +128,18 @@ class TestRefused:
             registry.get_backend(LOCAL_SLURM, credentials)
 
     @pytest.mark.parametrize(
-        "config",
-        [{"kind": "arc", "endpoint": "https://arc.example.org:443"}, CLOUD],
-        ids=["arc", "cloud"],
+        ("config", "match"),
+        [
+            (
+                {"kind": "arc", "endpoint": "https://arc.example.org:443"},
+                "backend 'arc' is not available",
+            ),
+            (CLOUD, "no cloud driver 'openstack'"),
+        ],
+        ids=["arc", "cloud-driver"],
     )
-    def test_valid_but_not_shipped_yet(self, config: dict[str, Any]):
-        with pytest.raises(
-            RegistryError, match=f"backend '{config['kind']}' is not available"
-        ):
+    def test_valid_but_not_shipped_yet(self, config: dict[str, Any], match: str):
+        with pytest.raises(RegistryError, match=match):
             registry.get_backend(config, CREDENTIALS)
 
     def test_composed_part_not_shipped_yet(self):
@@ -179,7 +183,7 @@ class TestRefused:
 class TestAvailable:
     def test_shipped_today(self):
         assert registry.available() == {
-            "backend": ("batch", "htcondor-ce"),
+            "backend": ("batch", "cloud", "htcondor-ce"),
             "transport": ("local", "ssh"),
             "scheduler": ("slurm",),
         }
