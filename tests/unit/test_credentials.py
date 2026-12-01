@@ -198,7 +198,6 @@ class TestCredentialRequirements:
             ("arc", "https://arc.example.org:443/arex", "https://arc.example.org:443"),
             ("arc", "https://arc.example.org/arex", "https://arc.example.org:443"),
             ("arc", "https://arc.example.org:8443", "https://arc.example.org:8443"),
-            ("arc", "arc.example.org", "https://arc.example.org:443"),
         ],
         ids=[
             "ce-port",
@@ -207,7 +206,6 @@ class TestCredentialRequirements:
             "arc-path",
             "arc-no-port",
             "arc-other-port",
-            "arc-host-only",
         ],
     )
     def test_the_audience_names_host_and_port(

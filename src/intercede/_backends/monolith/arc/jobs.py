@@ -11,7 +11,7 @@ from collections.abc import Iterable, Sequence
 
 from intercede._backends._arc import rest, status
 from intercede._backends.common import owned_ids, statuses
-from intercede._backends.credentials import READ_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.arc.connection import Connection
 from intercede.models import JobHandle, JobID, JobStatus, StatusMap
 
@@ -41,9 +41,11 @@ class Jobs:
         """Return the status of each job, in the caller's order."""
         return statuses(handles, self.owns, await self.states(self.ids(handles)))
 
-    async def states(self, ids: Sequence[str]) -> dict[JobID, JobStatus]:
+    async def states(
+        self, ids: Sequence[str], operation: Operation = Operation.STATUS
+    ) -> dict[JobID, JobStatus]:
         """Return the state of each job the CE knows; it answers 404 for the others."""
-        answers = await self.ask("status", ids, READ_SCOPES)
+        answers = await self.ask("status", ids, operation)
         return {
             JobID(job): status.job_status(answer.state)
             for job, answer in answers.items()
@@ -51,10 +53,10 @@ class Jobs:
         }
 
     async def ask(
-        self, action: str, ids: Sequence[str], scopes: frozenset[str]
+        self, action: str, ids: Sequence[str], operation: Operation
     ) -> dict[str, rest.JobAnswer]:
         """Ask the CE to do ``action`` for each job of ``ids``; its answers by job."""
         if not ids:
             return {}
-        answers = await self._connection.jobs(action, ids, scopes)
+        answers = await self._connection.jobs(action, ids, operation)
         return {answer.id: answer for answer in answers if answer.id is not None}

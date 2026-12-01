@@ -9,6 +9,7 @@ the limits on what a job's files may make the backend do on this host.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -207,6 +208,42 @@ class TestPartlySubmitted:
         with pytest.raises(ResourceUnavailableError, match="Failed to write file"):
             await ce.submit(spec, 2)
         assert {job.state for job in arc.created()} == {"KILLING"}
+
+
+_SUBMIT = frozenset({"compute.create", "compute.modify"})
+_READ = frozenset({"compute.read"})
+_CANCEL = frozenset({"compute.read", "compute.cancel"})
+
+
+class TestTokens:
+    async def test_every_request_carries_the_scopes_of_its_operation(
+        self, ce: ARCBackend, arc: FakeARC
+    ):
+        submission = await ce.submit(SPEC, [CopyVars(secrets={"a.secret": b"a"})])
+        await ce.get_status(list(submission.handles.values()))
+        assert [(r.action or r.method, r.scopes) for r in arc.requests] == [
+            ("new", _SUBMIT),
+            ("PUT", _SUBMIT),
+            ("status", _READ),
+        ]
+
+    async def test_a_job_abandoned_at_submit_is_cancelled_with_a_cancel_token(
+        self, ce: ARCBackend, arc: FakeARC
+    ):
+        arc.failing_uploads = {"b.secret"}
+        await ce.submit(SPEC, [CopyVars(secrets={"b.secret": b"b"}), CopyVars()])
+        kills = [r for r in arc.requests if r.action == "kill"]
+        assert [r.scopes for r in kills] == [_CANCEL]
+
+    @pytest.mark.parametrize("operation", ["kill", "purge"])
+    async def test_kill_and_purge_read_and_cancel_with_one_kind_of_token(
+        self, ce: ARCBackend, arc: FakeARC, operation: str
+    ):
+        submission = await ce.submit(SPEC)
+        arc.requests.clear()
+        await getattr(ce, operation)(list(submission.handles.values()))
+        assert arc.requests  # the states are read, then the job is cancelled
+        assert {r.scopes for r in arc.requests} == {_CANCEL}
 
 
 class TestErrors:
@@ -437,3 +474,25 @@ class TestDiagnostics:
         outcomes = await ce.get_diagnostics([handle, HANDLE], "job.log")
         assert outcomes[handle].reason == "the job's directory has no file 'job.log'"
         assert outcomes[HANDLE].reason == "unknown job"
+
+
+class TestReadingTokens:
+    async def test_output_reads_with_a_token_that_lasts_the_transfer(
+        self, ce: ARCBackend, arc: FakeARC, tokens: ScopedTokens, tmp_path: Path
+    ):
+        handle = await finished(ce, arc, {".intercede-stdout": b"out"})
+        arc.requests.clear()
+        tokens.requirements.clear()
+        assert (await ce.get_output([handle], tmp_path / "out"))[handle].ok
+        assert arc.requests and {r.scopes for r in arc.requests} == {_READ}
+        assert {r.valid_for for r in tokens.requirements} == {timedelta(hours=1)}
+
+    async def test_diagnostics_read_with_a_short_token(
+        self, ce: ARCBackend, arc: FakeARC, tokens: ScopedTokens
+    ):
+        handle = await finished(ce, arc, {".intercede-stdout": b"out"})
+        arc.requests.clear()
+        tokens.requirements.clear()
+        assert (await ce.get_diagnostics([handle]))[handle].ok
+        assert arc.requests and {r.scopes for r in arc.requests} == {_READ}
+        assert {r.valid_for for r in tokens.requirements} == {timedelta(minutes=10)}
