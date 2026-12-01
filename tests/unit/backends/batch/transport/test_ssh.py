@@ -20,6 +20,7 @@ import pytest
 from intercede._backends.batch.transport.ssh import SSHTransport
 from intercede.auth import (
     Credential,
+    CredentialRequirements,
     SSHPassword,
     SSHPrivateKey,
     StaticCredentials,
@@ -78,6 +79,21 @@ class TestConnection:
         await sshd.drop_connections()
         assert await echo(ssh) == "ok\n"
         assert sshd.logins == 2
+
+    async def test_every_login_asks_the_provider_again(self, sshd: SSHD):
+        # Nothing is kept: a key the provider rotated is used at the next login.
+        asked: list[CredentialRequirements] = []
+
+        class Counting(StaticCredentials):
+            async def get(self, requirements: CredentialRequirements) -> Credential:
+                asked.append(requirements)
+                return await super().get(requirements)
+
+        async with SSHTransport(sshd.config(), Counting([sshd.key()])) as ssh:
+            await echo(ssh)
+            await sshd.drop_connections()
+            await echo(ssh)
+        assert len(asked) == sshd.logins == 2
 
     async def test_a_command_cut_off_is_not_run_again(
         self, ssh: SSHTransport, sshd: SSHD
