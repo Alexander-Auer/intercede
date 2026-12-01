@@ -33,6 +33,7 @@ from intercede.auth.protocols import CredentialProvider
 from intercede.config import BatchSSHConfig
 from intercede.exceptions import (
     AuthenticationError,
+    CredentialUnavailableError,
     InterCEdeError,
     ResourceUnavailableError,
 )
@@ -284,7 +285,7 @@ def connect_options(
         The keyword arguments for ``asyncssh.connect``, the same for every hop.
 
     Raises:
-        AuthenticationError: The provider's key cannot be read.
+        CredentialUnavailableError: The provider's key cannot be read.
     """
     options: dict[str, Any] = {
         "known_hosts": asyncssh.import_known_hosts(settings.known_hosts),
@@ -316,7 +317,7 @@ def connect_options(
             ]
         except (asyncssh.KeyImportError, asyncssh.KeyEncryptionError) as exc:
             # Only the type: the message may quote the key.
-            raise AuthenticationError(
+            raise CredentialUnavailableError(
                 f"the SSH key for {resource} cannot be read ({type(exc).__name__}): "
                 "is it a private key, with the right passphrase?"
             ) from None
@@ -355,13 +356,13 @@ async def _agent_keys(wanted: bool) -> AsyncGenerator[Sequence[asyncssh.SSHKeyPa
     try:
         agent = await asyncssh.connect_agent()
     except (OSError, asyncssh.Error) as exc:
-        raise AuthenticationError(
+        raise CredentialUnavailableError(
             "auth is 'agent', but no SSH agent can be reached (is SSH_AUTH_SOCK set?)"
         ) from exc
     try:
         keys = await agent.get_keys()
         if not keys:
-            raise AuthenticationError(
+            raise CredentialUnavailableError(
                 "auth is 'agent', but the SSH agent holds no keys"
             )
         yield keys  # the agent signs with them, so it stays open meanwhile
