@@ -14,7 +14,6 @@ from typing import Self
 
 import httpx
 
-from intercede._backends.credentials import CredentialCache
 from intercede._backends.monolith.arc.cancel import JobCanceller
 from intercede._backends.monolith.arc.connection import Connection
 from intercede._backends.monolith.arc.jobs import Jobs
@@ -48,8 +47,7 @@ class ARCBackend:
     ) -> None:
         # Construction is cheap and does no I/O.
         self._settings = settings
-        self._credentials = CredentialCache(credentials)  # a token per scope set
-        self._connection = Connection(settings, self._credentials, transport)
+        self._connection = Connection(settings, credentials, transport)
         self._jobs = Jobs(settings.endpoint, self._connection)
         self._submitter = JobSubmitter(settings, self._jobs, self._connection)
         self._canceller = JobCanceller(self._jobs)
@@ -63,8 +61,8 @@ class ARCBackend:
 
         Args:
             settings: The CE's validated configuration.
-            credentials: The consumer's provider, asked for a token when an
-                operation first needs one.
+            credentials: The consumer's provider, asked for a token for every
+                request, with the scopes of the operation that makes it.
 
         Returns:
             A new backend, not yet opened.
@@ -88,10 +86,9 @@ class ARCBackend:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        # Idempotent. Cached tokens are dropped; they were never written anywhere.
+        # Idempotent. No token is held: each request asks for its own.
         self._closed = True
         await self._connection.close()
-        self._credentials.clear()
 
     def _check_usable(self) -> None:
         if self._closed:

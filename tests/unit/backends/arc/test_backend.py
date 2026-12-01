@@ -211,6 +211,42 @@ class TestPartlySubmitted:
         assert {job.state for job in arc.created()} == {"KILLING"}
 
 
+_SUBMIT = frozenset({"compute.create", "compute.modify"})
+_READ = frozenset({"compute.read"})
+_CANCEL = frozenset({"compute.read", "compute.cancel"})
+
+
+class TestTokens:
+    async def test_every_request_carries_the_scopes_of_its_operation(
+        self, ce: ARCBackend, arc: FakeARC
+    ):
+        submission = await ce.submit(SPEC, [CopyVars(secrets={"a.secret": b"a"})])
+        await ce.get_status(list(submission.handles.values()))
+        assert [(r.action or r.method, r.scopes) for r in arc.requests] == [
+            ("new", _SUBMIT),
+            ("PUT", _SUBMIT),
+            ("status", _READ),
+        ]
+
+    async def test_a_job_abandoned_at_submit_is_cancelled_with_a_cancel_token(
+        self, ce: ARCBackend, arc: FakeARC
+    ):
+        arc.failing_uploads = {"b.secret"}
+        await ce.submit(SPEC, [CopyVars(secrets={"b.secret": b"b"}), CopyVars()])
+        kills = [r for r in arc.requests if r.action == "kill"]
+        assert [r.scopes for r in kills] == [_CANCEL]
+
+    @pytest.mark.parametrize("operation", ["kill", "purge"])
+    async def test_kill_and_purge_read_and_cancel_with_one_kind_of_token(
+        self, ce: ARCBackend, arc: FakeARC, operation: str
+    ):
+        submission = await ce.submit(SPEC)
+        arc.requests.clear()
+        await getattr(ce, operation)(list(submission.handles.values()))
+        assert arc.requests  # the states are read, then the job is cancelled
+        assert {r.scopes for r in arc.requests} == {_CANCEL}
+
+
 class TestErrors:
     async def test_a_refused_token_is_never_quoted(self, ce: ARCBackend, arc: FakeARC):
         arc.refuse_token = True
