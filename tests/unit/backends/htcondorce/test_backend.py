@@ -503,18 +503,25 @@ class TestTokens:
             frozenset({"compute.read", "compute.cancel"})
         }
 
-    async def test_output_reads_with_a_token_that_lasts_the_transfer(
+    async def test_every_transfer_gets_a_token_that_lasts_as_long_as_it_may(
         self, condor: FakeCondor, workdir: Path, tmp_path: Path
     ):
         provider = Asking()
         async with HTCondorCEBackend(
-            settings(), provider, runner=condor, workdir=workdir
+            settings(transfer_timeout_s=10800),
+            provider,
+            runner=condor,
+            workdir=workdir,
         ) as ce:
-            h = (await ce.submit(SPEC)).handles[0]
-            condor.finish(h.id)
+            handles = list((await ce.submit(SPEC, 3)).handles.values())
+            for h in handles:
+                condor.finish(h.id)
             provider.asked.clear()
-            assert (await ce.get_output([h], tmp_path))[h].ok
-        assert provider.asked  # the ads are read, then the output is transferred
+            outputs = await ce.get_output(handles, tmp_path)
+        assert all(outcome.ok for outcome in outputs.values())
+        # One token to read the ads, then one per transfer, asked as it starts:
+        # a token asked for first would have to outlast every transfer.
+        assert len(provider.asked) == 1 + len(handles)
         assert {(r.scopes, r.valid_for) for r in provider.asked} == {
-            (frozenset({"compute.read"}), timedelta(hours=1))
+            (frozenset({"compute.read"}), timedelta(hours=3))
         }
