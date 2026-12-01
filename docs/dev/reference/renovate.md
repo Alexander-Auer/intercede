@@ -9,7 +9,7 @@ The configuration is defined in [`renovate.json`](../../../renovate.json).
 2. **Testing dependencies** — Pytest and related testing tools
 3. **Build dependencies** — Hatchling and build tools
 4. **GitHub Actions** — GitHub Actions workflow dependencies
-5. **Integration-stack backends** — ARC, HTCondor(-CE) and Slurm versions, one group per
+5. **Integration-stack backends** — ARC, HTCondor(-CE), Slurm and OpenNebula versions, one group per
    backend, so a failing update shows which backend caused it (see below)
 
 ## Update strategy
@@ -38,7 +38,7 @@ Renovate finds the versions in three places:
   ```
 
 **A new stack needs no change to `renovate.json`.** Write the `ARG` with its comment and Renovate
-finds it. Updates are grouped per backend (`arc`, `htcondor`, `slurm`), never mixed.
+finds it. Updates are grouped per backend (`arc`, `htcondor`, `slurm`, `opennebula`), never mixed.
 
 **Only the newest version is updated automatically.** Older versions that we still support (for
 example an HTCondor LTS version in `versions: [lts, latest]`) are updated by hand. When you add

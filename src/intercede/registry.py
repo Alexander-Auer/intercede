@@ -46,6 +46,7 @@ __all__ = ["available", "get_backend"]
 _BACKENDS: dict[str, str] = {
     "arc": "intercede._backends.monolith.arc:ARCBackend",
     "batch": "intercede._backends.batch.backend:BatchBackend",
+    "cloud": "intercede._backends.cloud:CloudBackend",
     "fake": "intercede._backends.fake:FakeBackend",  # internal, for the test suites
     "htcondor-ce": "intercede._backends.monolith.htcondorce:HTCondorCEBackend",
 }

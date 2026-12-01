@@ -87,6 +87,17 @@ its own: 2222 for Slurm, 2223 for HTCondor, and 2224 for HTCondor's gateway.
 `local-slurm` uses the markers `scheduler and slurm and not ssh`. Without `and not ssh`, the SSH
 tests would run in both jobs. Add the same `and not ssh` to every new `local-*` stack.
 
+## A cloud without real VMs
+
+The `opennebula` stack runs a real OpenNebula front end: its XML-RPC API, its scheduler and
+OneGate, which a VM uses to report to the cloud. Its one host uses OpenNebula's dummy driver, so
+no VM boots. `_images/opennebula/vm-runner.py` plays each VM instead: once OpenNebula says a VM
+runs, it runs the VM's `START_SCRIPT_BASE64` as OpenNebula's contextualization does in a real VM,
+with the VM's context variables and OneGate token, as an unprivileged user of that VM's own. The
+script's `poweroff` powers the VM off through the API, as a guest's own poweroff does. Once a VM
+is powered off or destroyed, every process of its user is stopped. `test_opennebula.py` checks
+that the stand-in does this.
+
 ## `exec_in_container: true`
 
 pytest runs inside the backend container, and interCEde talks to the scheduler directly, without
@@ -128,6 +139,9 @@ Review checks these rules. `test_manifest.py` checks the file layout.
    a CA without it, such as the one `arcctl test-ca` makes. Write the CA in the `X509_CERT_DIR`
    layout to `certificates/` in the credentials folder: the tests then set `X509_CERT_DIR` to it.
 
+A stack can land before its backend. Until the registry has a backend for the stack's `kind`, the
+shared suite is skipped on it, with the reason, and only the stack's own tests run.
+
 ## pytest options and fixtures
 
 Defined in `tests/conftest.py` (options) and `tests/integration/conftest.py` (fixtures):
@@ -140,7 +154,7 @@ Defined in `tests/conftest.py` (options) and `tests/integration/conftest.py` (fi
 | `stack_dir` | fixture | Folder with the stack's `compose.yml`. |
 | `client_config` | fixture | The stack's `intercede-client.toml`, already parsed. For type `ssh-key`, `[backend]` also gets the `known_hosts` file the stack created when it started. |
 | `refusals` | fixture | What `[refusals]` in `intercede-client.toml` says the backend cannot honour: `containers`, `url_inputs`, `url_outputs`. The shared suite checks each is refused at submit. |
-| `credentials` | fixture | A credential provider holding what `[credentials]` points to (types: `token`, `ssh-key`). Skips the test on a stack that needs none. |
+| `credentials` | fixture | A credential provider holding what `[credentials]` points to (types: `token`, `ssh-key`, `api-key`). Skips the test on a stack that needs none. |
 | `backend_credentials` | fixture | What a backend is built with: `credentials`, or an empty provider on a stack that needs none. |
 | `backend` | fixture | The backend `[backend]` describes, built by the registry and open. |
 | `credential` | fixture | The credential `[credentials]` points to, read from the stack's credentials folder. |
@@ -152,8 +166,8 @@ Defined in `tests/conftest.py` (options) and `tests/integration/conftest.py` (fi
 If `intercede-client.toml` is missing, the test fails in CI (when `$CI` is set) and is skipped
 locally. In CI, a job where every test is skipped would look green but test nothing.
 
-Markers, defined in `pyproject.toml`: `contract`, `remote`, `scheduler`, `arc`, `htcondor`,
-`slurm`, `ssh`, `destructive_fetch`.
+Markers, defined in `pyproject.toml`: `contract`, `remote`, `scheduler`, `cloud`, `arc`, `htcondor`,
+`slurm`, `ssh`, `opennebula`, `destructive_fetch`.
 
 Tests marked `contract` are the shared suite and run on every stack: with `--stack`, they get the
 markers that the stack's `markers` expression asks for, so `-m "<markers>"` selects them. The

@@ -1,7 +1,7 @@
 # Integration images
 
 Dockerfiles for the stacks are in `tests/integration/stacks/_images/<name>/`, for example
-`arc/`, `slurm/` or `htcondor-ce/`. They follow these rules.
+`arc/`, `slurm/`, `htcondor-ce/` or `opennebula/`. They follow these rules.
 
 1. **EL9 base.** Use `almalinux:9` and install the backend from pinned RPM versions.
 2. **Each version is an `ARG` with a `# renovate:` comment.** Renovate reads the comment and

@@ -21,7 +21,7 @@ import pytest
 
 from intercede import registry
 from intercede._backends.batch.protocols import Transport
-from intercede.auth.models import BearerToken, Credential, SSHPrivateKey
+from intercede.auth.models import APIKey, BearerToken, Credential, SSHPrivateKey
 from intercede.auth.providers import StaticCredentials
 from intercede.config import validate_config
 from intercede.protocols import (
@@ -186,15 +186,32 @@ def _another_ssh_key(credential: Credential) -> Credential:
     )
 
 
+def _api_key(folder: Path) -> Credential:
+    return APIKey(
+        key=(folder / "key").read_text().strip(),
+        secret=(folder / "secret").read_text().strip(),
+    )
+
+
+def _wrong_secret(credential: Credential) -> Credential:
+    # The right account, with a secret it does not have.
+    assert isinstance(credential, APIKey)
+    return APIKey(
+        key=credential.key, secret="not-" + credential.secret.get_secret_value()
+    )
+
+
 # How each credential type is read from the stack's credentials folder, and
 # turned into one the resource rejects.
 _READERS: dict[str, Callable[[Path], Credential]] = {
     "token": _token,
     "ssh-key": _ssh_key,
+    "api-key": _api_key,
 }
 _TAMPERERS: dict[str, Callable[[Credential], Credential]] = {
     "token": _tampered_token,
     "ssh-key": _another_ssh_key,
+    "api-key": _wrong_secret,
 }
 
 

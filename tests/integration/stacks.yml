@@ -38,3 +38,8 @@ stacks:
     configs: [basic]
     markers: "scheduler and slurm and not ssh" # ssh tests already run in ssh-slurm
     exec_in_container: true
+
+  - id: opennebula
+    configs: [basic]
+    versions: [lts, latest]
+    markers: "cloud and opennebula"

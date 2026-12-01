@@ -8,6 +8,7 @@ logs in, and the provider supplies the credential at run time.
 from __future__ import annotations
 
 from intercede.auth.models import (
+    APIKey,
     BearerToken,
     Credential,
     CredentialRequirements,
@@ -18,6 +19,7 @@ from intercede.auth.protocols import CredentialProvider
 from intercede.auth.providers import StaticCredentials
 
 __all__ = [
+    "APIKey",
     "BearerToken",
     "Credential",
     "CredentialProvider",

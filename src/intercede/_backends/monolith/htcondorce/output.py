@@ -15,10 +15,10 @@ from typing import Any
 
 from intercede._backends._htcondor import status
 from intercede._backends.common import ACTIVE, in_parallel
-from intercede._backends.credentials import READ_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.htcondorce import collect
 from intercede._backends.monolith.htcondorce.jobs import Jobs
-from intercede._backends.monolith.htcondorce.session import CondorSession, failure
+from intercede._backends.monolith.htcondorce.session import failure
 from intercede.config import HTCondorCEConfig
 from intercede.models import JobHandle, JobID, JobOutput, OpOutcome
 
@@ -46,9 +46,14 @@ class OutputCollector:
         """Collect each finished job's output; see ``OutputRetriever.get_output``."""
         jobs = self._jobs
         ids = jobs.ids(handles)
-        queued = await jobs.ads(ids, _OUTPUT_ATTRIBUTES, history=False)
+        queued = await jobs.ads(
+            ids, _OUTPUT_ATTRIBUTES, history=False, operation=Operation.OUTPUT
+        )
         gone = await jobs.ads(
-            [i for i in ids if i not in queued], status.STATE_ATTRIBUTES, history=True
+            [i for i in ids if i not in queued],
+            status.STATE_ATTRIBUTES,
+            history=True,
+            operation=Operation.OUTPUT,
         )
 
         results: dict[JobHandle, OpOutcome[JobOutput]] = {}
@@ -76,20 +81,15 @@ class OutputCollector:
                 ready.append((handle, ad))
 
         if ready:
-            async with jobs.session(READ_SCOPES) as session:
-                collected = await in_parallel(
-                    (self._collect(session, handle, ad, dest) for handle, ad in ready),
-                    PARALLEL_TRANSFERS,
-                )
+            collected = await in_parallel(
+                (self._collect(handle, ad, dest) for handle, ad in ready),
+                PARALLEL_TRANSFERS,
+            )
             results.update(zip([handle for handle, _ in ready], collected))
         return {handle: results[handle] for handle in handles}  # in the caller's order
 
     async def _collect(
-        self,
-        session: CondorSession,
-        handle: JobHandle,
-        ad: Mapping[str, Any],
-        dest: Path,
+        self, handle: JobHandle, ad: Mapping[str, Any], dest: Path
     ) -> OpOutcome[JobOutput]:
         iwd = Path(str(ad.get("SUBMIT_Iwd", "")))
         # SUBMIT_Iwd comes from the remote job ad: never let the CE choose
@@ -105,9 +105,13 @@ class OutputCollector:
             lock = self._collecting[handle.id] = asyncio.Lock()
         async with lock:
             try:
-                result = await session.transfer(
-                    handle.id, self._settings.transfer_timeout_s
-                )
+                # A token per transfer, asked for as it starts: each transfer
+                # authenticates anew, and the token is asked to last as long as
+                # one transfer may take (transfer_timeout_s).
+                async with self._jobs.session(Operation.OUTPUT) as session:
+                    result = await session.transfer(
+                        handle.id, self._settings.transfer_timeout_s
+                    )
                 if result.returncode != 0:
                     return OpOutcome[JobOutput](
                         ok=False, reason=failure(result, "condor_transfer_data")
