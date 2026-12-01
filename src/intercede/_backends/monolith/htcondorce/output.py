@@ -17,7 +17,7 @@ from intercede._backends._htcondor import status
 from intercede._backends.credentials import Operation
 from intercede._backends.monolith.htcondorce import collect
 from intercede._backends.monolith.htcondorce.jobs import ACTIVE, Jobs
-from intercede._backends.monolith.htcondorce.session import CondorSession, failure
+from intercede._backends.monolith.htcondorce.session import failure
 from intercede.config import HTCondorCEConfig
 from intercede.models import JobHandle, JobID, JobOutput, OpOutcome
 
@@ -81,21 +81,16 @@ class OutputCollector:
 
         if ready:
             limit = asyncio.Semaphore(PARALLEL_TRANSFERS)
-            async with jobs.session(Operation.OUTPUT) as session:
 
-                async def fetch(handle: JobHandle, ad: Mapping[str, Any]) -> None:
-                    async with limit:
-                        results[handle] = await self._collect(session, handle, ad, dest)
+            async def fetch(handle: JobHandle, ad: Mapping[str, Any]) -> None:
+                async with limit:
+                    results[handle] = await self._collect(handle, ad, dest)
 
-                await asyncio.gather(*(fetch(handle, ad) for handle, ad in ready))
+            await asyncio.gather(*(fetch(handle, ad) for handle, ad in ready))
         return {handle: results[handle] for handle in handles}  # in the caller's order
 
     async def _collect(
-        self,
-        session: CondorSession,
-        handle: JobHandle,
-        ad: Mapping[str, Any],
-        dest: Path,
+        self, handle: JobHandle, ad: Mapping[str, Any], dest: Path
     ) -> OpOutcome[JobOutput]:
         iwd = Path(str(ad.get("SUBMIT_Iwd", "")))
         # SUBMIT_Iwd comes from the remote job ad: never let the CE choose
@@ -111,9 +106,13 @@ class OutputCollector:
             lock = self._collecting[handle.id] = asyncio.Lock()
         async with lock:
             try:
-                result = await session.transfer(
-                    handle.id, self._settings.transfer_timeout_s
-                )
+                # A token per transfer, asked for as it starts: each transfer
+                # authenticates anew, and the token is asked to last as long as
+                # one transfer may take (transfer_timeout_s).
+                async with self._jobs.session(Operation.OUTPUT) as session:
+                    result = await session.transfer(
+                        handle.id, self._settings.transfer_timeout_s
+                    )
                 if result.returncode != 0:
                     return OpOutcome[JobOutput](
                         ok=False, reason=failure(result, "condor_transfer_data")
