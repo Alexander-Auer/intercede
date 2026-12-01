@@ -64,10 +64,11 @@ The mapping follows DIRAC's `AREXComputingElement`, with two differences:
 
 ## Tokens and connections
 
-Every request carries a bearer token with the scopes of its operation, as the WLCG token profile
-assigns them: `compute.read` for status, `compute.cancel` to cancel. Submitting is two actions to
-ARC, creating the jobs and writing their files, so its token has `compute.create` and
-`compute.modify`.
+Every request carries a bearer token the provider gives for its operation, with the scopes the
+WLCG token profile assigns: `compute.read` for status, and with `compute.cancel` to cancel, since
+kill and purge read the jobs' states first. Submitting is two actions to ARC, creating the jobs and
+writing their files, so its token has `compute.create` and `compute.modify`. The backend keeps no
+token: whether one is reused is the provider's choice.
 
 A-REX decides who a connection belongs to at its first request. Tested on ARC 7.2: when that request
 is refused, or carries no token, even to a public path, every later request on the same connection
