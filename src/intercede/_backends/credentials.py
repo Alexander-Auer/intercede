@@ -78,13 +78,6 @@ TOKEN_NEEDS: dict[Operation, tuple[frozenset[str], timedelta]] = {
     Operation.DIAGNOSTICS: (_READ, timedelta(minutes=10)),
 }
 
-# Token scopes per operation (WLCG token profile), for the backends that ask
-# for a token per operation: a status poller carries a read scope and nothing
-# that would let it submit.
-SUBMIT_SCOPES = frozenset({"compute.create"})
-READ_SCOPES = frozenset({"compute.read"})
-CANCEL_SCOPES = frozenset({"compute.cancel"})
-
 
 def credential_requirements(
     config: BackendConfig, operation: Operation | None = None
