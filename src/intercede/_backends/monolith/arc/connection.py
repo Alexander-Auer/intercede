@@ -1,4 +1,4 @@
-"""The requests to one CE, each with the token of the operation that makes it.
+"""The requests to one CE, each with the provider's token for the operation that makes it.
 
 A-REX decides who a connection belongs to at its first request. Once that
 request is refused, or carries no token, every later request on the same
@@ -22,8 +22,13 @@ import httpx
 
 from intercede._backends._arc import rest
 from intercede._backends._arc.rest import JobAnswer
-from intercede._backends.credentials import CredentialCache, credential_requirements
+from intercede._backends.credentials import (
+    Operation,
+    credential_requirements,
+    get_credential,
+)
 from intercede.auth.models import BearerToken
+from intercede.auth.protocols import CredentialProvider
 from intercede.config import ARCConfig
 from intercede.exceptions import AuthenticationError, ResourceUnavailableError
 
@@ -45,16 +50,16 @@ class Connection:
     def __init__(
         self,
         settings: ARCConfig,
-        credentials: CredentialCache,
+        credentials: CredentialProvider,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         # Construction does no I/O: the client, and its TLS context, come later.
         self._settings = settings
-        self._credentials = credentials
+        self._provider = credentials
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
-    async def create(self, description: str, scopes: frozenset[str]) -> list[JobAnswer]:
+    async def create(self, description: str, operation: Operation) -> list[JobAnswer]:
         """Create a job per description in ``description``.
 
         Returns:
@@ -63,14 +68,14 @@ class Connection:
         response = await self._send(
             "POST",
             "jobs?action=new",
-            scopes,
+            operation,
             content=description.encode(),
             headers={"Content-Type": "application/xml"},
         )
         return self._answers(response)
 
     async def jobs(
-        self, action: str, ids: Sequence[str], scopes: frozenset[str]
+        self, action: str, ids: Sequence[str], operation: Operation
     ) -> list[JobAnswer]:
         """Ask the CE to do ``action`` ("status", "kill", ...) for each job of ``ids``.
 
@@ -78,18 +83,18 @@ class Connection:
             One answer per job, in the order of ``ids``.
         """
         response = await self._send(
-            "POST", f"jobs?action={action}", scopes, json=rest.jobs_body(ids)
+            "POST", f"jobs?action={action}", operation, json=rest.jobs_body(ids)
         )
         return self._answers(response)
 
     async def upload(
-        self, job_id: str, name: str, content: bytes, scopes: frozenset[str]
+        self, job_id: str, name: str, content: bytes, operation: Operation
     ) -> None:
         """Write a file into a job's session directory."""
         await self._send(
             "PUT",
             rest.session_path(job_id, name),
-            scopes,
+            operation,
             content=content,
             headers={"Content-Type": "application/octet-stream"},
         )
@@ -101,9 +106,9 @@ class Connection:
             await client.aclose()
 
     async def _send(
-        self, method: str, path: str, scopes: frozenset[str], **kwargs: Any
+        self, method: str, path: str, operation: Operation, **kwargs: Any
     ) -> httpx.Response:
-        token = await self._token(scopes)
+        token = await self._token(operation)
         headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {token}"}
         try:
             response = await self._open().request(
@@ -135,11 +140,11 @@ class Connection:
                 f"{self._settings.endpoint} sent an answer that is not ARC's: {exc}"
             ) from exc
 
-    async def _token(self, scopes: frozenset[str]) -> str:
-        requirements = credential_requirements(self._settings, scopes)
+    async def _token(self, operation: Operation) -> str:
+        requirements = credential_requirements(self._settings, operation)
         assert requirements is not None  # an ARC CE always asks for a token
-        token = await self._credentials.fresh(requirements)
-        assert isinstance(token, BearerToken)  # the cache checked the kind
+        token = await get_credential(self._provider, requirements)
+        assert isinstance(token, BearerToken)  # get_credential checked the kind
         return token.value.get_secret_value()
 
     def _open(self) -> httpx.AsyncClient:
