@@ -41,9 +41,11 @@ class ScopedTokens:
 
     def __init__(self) -> None:
         self.asked: list[frozenset[str]] = []
+        self.requirements: list[CredentialRequirements] = []
 
     async def get(self, requirements: CredentialRequirements) -> Credential:
         self.asked.append(requirements.scopes)
+        self.requirements.append(requirements)
         return BearerToken(value="token:" + ",".join(sorted(requirements.scopes)))
 
 

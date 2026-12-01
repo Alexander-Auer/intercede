@@ -13,7 +13,7 @@ import httpx
 
 from intercede._backends._arc import rest
 from intercede._backends.common import ACTIVE
-from intercede._backends.credentials import CANCEL_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.arc.jobs import Jobs
 from intercede.models import JobHandle, OpOutcome
 
@@ -35,9 +35,9 @@ class JobCanceller:
         """Cancel each active job; see ``Killable.kill``."""
         # A-REX accepts a kill for a job that has ended too, and does nothing
         # with it: only the state tells a finished job from a cancelled one.
-        states = await self._jobs.states(self._jobs.ids(handles))
+        states = await self._jobs.states(self._jobs.ids(handles), Operation.KILL)
         active = [job for job, state in states.items() if state in ACTIVE]
-        killed = await self._jobs.ask("kill", active, CANCEL_SCOPES)
+        killed = await self._jobs.ask("kill", active, Operation.KILL)
         outcomes: dict[JobHandle, OpOutcome[None]] = {}
         for handle in handles:
             if not self._jobs.owns(handle) or handle.id not in states:
@@ -52,15 +52,15 @@ class JobCanceller:
         self, handles: Sequence[JobHandle]
     ) -> Mapping[JobHandle, OpOutcome[None]]:
         """Cancel each job and remove it from the CE; see ``Purgeable.purge``."""
-        states = await self._jobs.states(self._jobs.ids(handles))
+        states = await self._jobs.states(self._jobs.ids(handles), Operation.PURGE)
         active = [job for job, state in states.items() if state in ACTIVE]
-        killed = await self._jobs.ask("kill", active, CANCEL_SCOPES)
+        killed = await self._jobs.ask("kill", active, Operation.PURGE)
         # A-REX keeps a clean of a job that is still active until it has ended,
         # so a job cancelled here goes once it has stopped. One that could not
         # be cancelled keeps its files.
         refused = {job for job in active if not _done(killed.get(job)).ok}
         cleaned = await self._jobs.ask(
-            "clean", [job for job in states if job not in refused], CANCEL_SCOPES
+            "clean", [job for job in states if job not in refused], Operation.PURGE
         )
         outcomes: dict[JobHandle, OpOutcome[None]] = {}
         for handle in handles:

@@ -17,7 +17,7 @@ from urllib.parse import quote
 from intercede._backends._arc import rest
 from intercede._backends._arc.description import read_kept
 from intercede._backends.common import ACTIVE, in_parallel
-from intercede._backends.credentials import READ_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.arc import collect
 from intercede._backends.monolith.arc.connection import PARALLEL_TRANSFERS, Connection
 from intercede._backends.monolith.arc.jobs import Jobs
@@ -38,7 +38,7 @@ class OutputCollector:
         self, handles: Sequence[JobHandle], dest: Path
     ) -> Mapping[JobHandle, OpOutcome[JobOutput]]:
         """Collect each finished job's output; see ``OutputRetriever.get_output``."""
-        states = await self._jobs.states(self._jobs.ids(handles))
+        states = await self._jobs.states(self._jobs.ids(handles), Operation.OUTPUT)
         results: dict[JobHandle, OpOutcome[JobOutput]] = {}
         ready: dict[str, list[JobHandle]] = {}  # each job once
         for handle in handles:
@@ -64,7 +64,7 @@ class OutputCollector:
         try:
             async with asyncio.timeout(timeout):
                 description = await self._connection.read(
-                    rest.diagnose_path(job_id, "description"), READ_SCOPES
+                    rest.diagnose_path(job_id, "description"), Operation.OUTPUT
                 )
                 names = await self._walk(job_id)
                 if description is None or names is None:
@@ -88,7 +88,7 @@ class OutputCollector:
         while directories:
             directory = directories.pop()
             raw = await self._connection.read(
-                rest.session_path(job_id, directory), READ_SCOPES
+                rest.session_path(job_id, directory), Operation.OUTPUT
             )
             if raw is None:
                 if not directory:
@@ -117,7 +117,7 @@ class OutputCollector:
             local.parent.mkdir(parents=True, exist_ok=True)
             try:
                 written = await self._connection.download(
-                    path, local, left, READ_SCOPES
+                    path, local, left, Operation.OUTPUT
                 )
             except ValueError:
                 raise ValueError(f"output larger than {allowed} bytes") from None

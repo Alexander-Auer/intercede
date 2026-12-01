@@ -16,10 +16,9 @@ class CredentialProvider(Protocol):
 
     The consumer creates the provider, shares it between backends and closes
     it: interCEde never closes a provider, because it did not create it. A
-    backend calls ``get`` only when its credential for those requirements is
-    missing or close to expiry, so the consumer decides where credentials come
-    from and interCEde decides when to ask. Requirements with other scopes get a
-    credential of their own.
+    backend calls ``get`` at the start of every operation and keeps nothing:
+    where a credential comes from, and whether one is reused (a token with
+    more scopes than asked for, for instance), is the provider's choice.
     """
 
     async def get(self, requirements: CredentialRequirements) -> Credential:
@@ -27,15 +26,19 @@ class CredentialProvider(Protocol):
 
         Args:
             requirements: The resource, the kind of credential it takes, and
-                the scopes of the operation about to run.
+                for a token its audience, the scopes the operation about to run
+                needs and how long interCEde suggests it lasts.
 
         Returns:
             One credential of ``requirements.kind``.
 
         Raises:
-            Exception: Anything raised here fails the whole operation: the
-                backend reports it as an ``AuthenticationError``, never as a
-                per-job outcome.
+            AuthenticationError: The source refused to issue the credential.
+            ResourceUnavailableError: The source could not be reached; worth
+                trying again later.
+            Exception: Anything else also fails the whole operation, never a
+                single job: the backend reports it as a
+                ``ResourceUnavailableError``.
         """
         ...
 

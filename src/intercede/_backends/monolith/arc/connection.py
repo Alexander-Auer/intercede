@@ -1,4 +1,4 @@
-"""The requests to one CE, each with the token of the operation that makes it.
+"""The requests to one CE, each with the provider's token for the operation that makes it.
 
 A-REX decides who a connection belongs to at its first request. Once that
 request is refused, or carries no token, every later request on the same
@@ -23,8 +23,13 @@ import httpx
 
 from intercede._backends._arc import rest
 from intercede._backends._arc.rest import JobAnswer
-from intercede._backends.credentials import CredentialCache, credential_requirements
+from intercede._backends.credentials import (
+    Operation,
+    credential_requirements,
+    get_credential,
+)
 from intercede.auth.models import BearerToken
+from intercede.auth.protocols import CredentialProvider
 from intercede.config import ARCConfig
 from intercede.exceptions import AuthenticationError, ResourceUnavailableError
 
@@ -46,16 +51,16 @@ class Connection:
     def __init__(
         self,
         settings: ARCConfig,
-        credentials: CredentialCache,
+        credentials: CredentialProvider,
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         # Construction does no I/O: the client, and its TLS context, come later.
         self._settings = settings
-        self._credentials = credentials
+        self._provider = credentials
         self._transport = transport
         self._client: httpx.AsyncClient | None = None
 
-    async def create(self, description: str, scopes: frozenset[str]) -> list[JobAnswer]:
+    async def create(self, description: str, operation: Operation) -> list[JobAnswer]:
         """Create a job per description in ``description``.
 
         Returns:
@@ -64,14 +69,14 @@ class Connection:
         response = await self._send(
             "POST",
             "jobs?action=new",
-            scopes,
+            operation,
             content=description.encode(),
             headers={"Content-Type": "application/xml"},
         )
         return self._answers(response)
 
     async def jobs(
-        self, action: str, ids: Sequence[str], scopes: frozenset[str]
+        self, action: str, ids: Sequence[str], operation: Operation
     ) -> list[JobAnswer]:
         """Ask the CE to do ``action`` ("status", "kill", ...) for each job of ``ids``.
 
@@ -79,36 +84,36 @@ class Connection:
             One answer per job, in the order of ``ids``.
         """
         response = await self._send(
-            "POST", f"jobs?action={action}", scopes, json=rest.jobs_body(ids)
+            "POST", f"jobs?action={action}", operation, json=rest.jobs_body(ids)
         )
         return self._answers(response)
 
     async def upload(
-        self, job_id: str, name: str, content: bytes, scopes: frozenset[str]
+        self, job_id: str, name: str, content: bytes, operation: Operation
     ) -> None:
         """Write a file into a job's session directory."""
         await self._send(
             "PUT",
             rest.session_path(job_id, name),
-            scopes,
+            operation,
             content=content,
             headers={"Content-Type": "application/octet-stream"},
         )
 
-    async def read(self, path: str, scopes: frozenset[str]) -> bytes | None:
+    async def read(self, path: str, operation: Operation) -> bytes | None:
         """Read a small document: a listing, or a file ARC keeps about a job.
 
         Returns:
             Its content, or None when the CE has nothing at ``path``.
         """
-        response = await self._send("GET", path, scopes, missing_ok=True)
+        response = await self._send("GET", path, operation, missing_ok=True)
         if response.status_code == httpx.codes.NOT_FOUND:
             return None
         content: bytes = response.content  # typed Any by httpx
         return content
 
     async def download(
-        self, path: str, file: Path, limit: int, scopes: frozenset[str]
+        self, path: str, file: Path, limit: int, operation: Operation
     ) -> int | None:
         """Write the file at ``path`` into a new ``file``, as it arrives.
 
@@ -116,7 +121,7 @@ class Connection:
             path: A file of a session directory, or one ARC keeps about a job.
             file: Where to write it; must not exist.
             limit: How many bytes may arrive; the size is counted, not trusted.
-            scopes: The token's.
+            operation: The operation the request is part of, for its token.
 
         Returns:
             How many bytes were written, or None when the CE has no such file.
@@ -124,7 +129,9 @@ class Connection:
         Raises:
             ValueError: More than ``limit`` bytes arrived.
         """
-        response = await self._send("GET", path, scopes, missing_ok=True, stream=True)
+        response = await self._send(
+            "GET", path, operation, missing_ok=True, stream=True
+        )
         try:
             if response.status_code == httpx.codes.NOT_FOUND:
                 return None
@@ -139,7 +146,7 @@ class Connection:
         finally:
             await response.aclose()
 
-    async def tail(self, path: str, limit: int, scopes: frozenset[str]) -> bytes | None:
+    async def tail(self, path: str, limit: int, operation: Operation) -> bytes | None:
         """Read the last ``limit`` bytes of the file at ``path``, which may still grow.
 
         A-REX serves a range from an offset, not the last bytes, so the size is
@@ -149,7 +156,7 @@ class Connection:
         Returns:
             Its end, or None when the CE has no such file.
         """
-        head = await self._send("HEAD", path, scopes, missing_ok=True)
+        head = await self._send("HEAD", path, operation, missing_ok=True)
         if head.status_code == httpx.codes.NOT_FOUND:
             return None
         try:
@@ -159,7 +166,7 @@ class Connection:
         start = max(0, size - limit)
         headers = {"Range": f"bytes={start}-"} if start else {}
         response = await self._send(
-            "GET", path, scopes, missing_ok=True, stream=True, headers=headers
+            "GET", path, operation, missing_ok=True, stream=True, headers=headers
         )
         try:
             if response.status_code == httpx.codes.NOT_FOUND:
@@ -182,7 +189,7 @@ class Connection:
         self,
         method: str,
         path: str,
-        scopes: frozenset[str],
+        operation: Operation,
         *,
         missing_ok: bool = False,
         stream: bool = False,
@@ -193,7 +200,7 @@ class Connection:
         Args:
             method: The HTTP method.
             path: Relative to the interface.
-            scopes: The token's.
+            operation: The operation the request is part of, for its token.
             missing_ok: Return a 404 answer instead of raising.
             stream: Leave the body to be read by the caller.
             **kwargs: Passed on to httpx: content, json, headers.
@@ -201,7 +208,7 @@ class Connection:
         Returns:
             The answer: a success, or a 404 when ``missing_ok``.
         """
-        token = await self._token(scopes)
+        token = await self._token(operation)
         headers = {**kwargs.pop("headers", {}), "Authorization": f"Bearer {token}"}
         client = self._open()
         request = client.build_request(method, path, headers=headers, **kwargs)
@@ -237,11 +244,11 @@ class Connection:
                 f"{self._settings.endpoint} sent an answer that is not ARC's: {exc}"
             ) from exc
 
-    async def _token(self, scopes: frozenset[str]) -> str:
-        requirements = credential_requirements(self._settings, scopes)
+    async def _token(self, operation: Operation) -> str:
+        requirements = credential_requirements(self._settings, operation)
         assert requirements is not None  # an ARC CE always asks for a token
-        token = await self._credentials.fresh(requirements)
-        assert isinstance(token, BearerToken)  # the cache checked the kind
+        token = await get_credential(self._provider, requirements)
+        assert isinstance(token, BearerToken)  # get_credential checked the kind
         return token.value.get_secret_value()
 
     def _open(self) -> httpx.AsyncClient:

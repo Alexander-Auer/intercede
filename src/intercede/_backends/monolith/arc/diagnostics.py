@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from intercede._backends._arc import rest
 from intercede._backends._arc.description import read_kept
 from intercede._backends.common import in_parallel
-from intercede._backends.credentials import READ_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.arc.connection import PARALLEL_TRANSFERS, Connection
 from intercede._backends.monolith.arc.jobs import Jobs
 from intercede.exceptions import ResourceUnavailableError
@@ -36,7 +36,7 @@ class DiagnosticsReader:
         The session directory is the job's working directory, and the CE serves
         it while the job runs. ``None`` reads the job's standard output.
         """
-        states = await self._jobs.states(self._jobs.ids(handles))
+        states = await self._jobs.states(self._jobs.ids(handles), Operation.DIAGNOSTICS)
         results: dict[JobHandle, OpOutcome[Diagnostics]] = {}
         known: dict[str, list[JobHandle]] = {}
         for handle in handles:
@@ -59,7 +59,7 @@ class DiagnosticsReader:
             name = filename
             if name is None:
                 description = await self._connection.read(
-                    rest.diagnose_path(job_id, "description"), READ_SCOPES
+                    rest.diagnose_path(job_id, "description"), Operation.DIAGNOSTICS
                 )
                 if description is None:
                     return _not_read("the job was purged")
@@ -67,7 +67,9 @@ class DiagnosticsReader:
             if not name:
                 return _not_read("name a file in the job's directory")
             content = await self._connection.tail(
-                rest.session_path(job_id, name), DIAGNOSTICS_BYTES, READ_SCOPES
+                rest.session_path(job_id, name),
+                DIAGNOSTICS_BYTES,
+                Operation.DIAGNOSTICS,
             )
         except (ValueError, ResourceUnavailableError) as exc:
             return _not_read(str(exc))

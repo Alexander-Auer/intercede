@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from intercede._backends._arc import rest
 from intercede._backends._arc.description import render
 from intercede._backends.common import copies_of
-from intercede._backends.credentials import CANCEL_SCOPES, SUBMIT_SCOPES
+from intercede._backends.credentials import Operation
 from intercede._backends.monolith.arc import staging
 from intercede._backends.monolith.arc.connection import PARALLEL_TRANSFERS, Connection
 from intercede._backends.monolith.arc.jobs import BACKEND, Jobs
@@ -25,10 +25,6 @@ from intercede.exceptions import (
     SpecificationRejectedError,
 )
 from intercede.models import CopyVars, JobHandle, JobID, Submission, SubmissionSpec
-
-# Creating a job and uploading its files are two actions to ARC: with the WLCG
-# token profile, writing to a session directory needs "compute.modify".
-_CREATE_SCOPES = SUBMIT_SCOPES | {"compute.modify"}
 
 
 class JobSubmitter:
@@ -56,7 +52,7 @@ class JobSubmitter:
         except ValueError as exc:
             raise SpecificationRejectedError(str(exc)) from exc
 
-        answers = await self._connection.create(description, _CREATE_SCOPES)
+        answers = await self._connection.create(description, Operation.SUBMIT)
         created: dict[int, str] = {}
         failures: dict[int, str] = {}
         for index in range(len(copy_vars)):
@@ -80,7 +76,7 @@ class JobSubmitter:
                 for name, content in files.items():
                     async with limit:
                         await self._connection.upload(
-                            job_id, name, content, _CREATE_SCOPES
+                            job_id, name, content, Operation.SUBMIT
                         )
             except InterCEdeError as exc:
                 return exc
@@ -124,7 +120,7 @@ class JobSubmitter:
             return {}
         ids = [created[index] for index in stranded]
         try:
-            answers = await self._connection.jobs("kill", ids, CANCEL_SCOPES)
+            answers = await self._connection.jobs("kill", ids, Operation.KILL)
             cancelled = {answer.id for answer in answers if answer.ok}
         except InterCEdeError:
             cancelled = set()
