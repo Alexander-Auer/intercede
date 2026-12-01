@@ -16,6 +16,17 @@ from intercede.models import JobID, JobStatus
 
 
 @dataclass(frozen=True)
+class State:
+    """What the cloud says of one VM."""
+
+    status: JobStatus
+    """The status of the job in it."""
+
+    gone: bool
+    """Whether the VM is destroyed: nothing of it is left to release."""
+
+
+@dataclass(frozen=True)
 class Flavor:
     """What one VM of the configured flavor has, as far as the cloud says."""
 
@@ -50,8 +61,20 @@ class Driver(Protocol):
         """
         ...
 
-    async def states(self, ids: Sequence[JobID]) -> Mapping[JobID, JobStatus]:
+    async def states(self, ids: Sequence[JobID]) -> Mapping[JobID, State]:
         """Return the state of each VM the cloud knows and lets us see; leave out the others.
+
+        Raises:
+            AuthenticationError: The cloud rejected the credential.
+            ResourceUnavailableError: The cloud could not be reached.
+        """
+        ...
+
+    async def destroy(self, ids: Sequence[JobID]) -> Mapping[JobID, str | None]:
+        """Destroy each VM, whatever it is doing, and release what it holds.
+
+        Returns:
+            Per VM, None once it is destroyed, or why the cloud would not destroy it.
 
         Raises:
             AuthenticationError: The cloud rejected the credential.

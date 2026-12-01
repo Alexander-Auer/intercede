@@ -7,7 +7,7 @@ The payload moves its own output.
 
 - ``backend``: the backend, joining the modules of its capabilities
 - ``jobs``: which handles are ours, and what state their VMs are in (status)
-- ``submit``: one capability
+- ``submit``, ``cancel`` (kill and purge): one capability each
 - ``staging``: what is refused, and the boot script of a copy
 - ``driver``: what the backend needs of a cloud; ``opennebula``: the one driver so far
 """

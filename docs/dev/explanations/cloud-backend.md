@@ -2,7 +2,7 @@
 
 A cloud boots one VM per job. There is no queue, and no file system that interCEde can collect
 from once the VM is gone: the payload moves its own output, as a pilot does. So the cloud backend
-submits and reports status, and refuses any output left for collection at submit.
+submits, reports status, kills and purges, and refuses any output left for collection at submit.
 
 It follows DIRAC's `CloudComputingElement`, which starts VMs through Apache libcloud. DIRAC's
 `CloudProviders/OpenNebula.py` is not a second CE but a libcloud driver for OpenNebula 6, which
@@ -60,6 +60,20 @@ OpenNebula's service for VMs to report to, as `INTERCEDE_EXIT_STATUS` in the VM'
 
 A VM needs to reach OneGate for its job to read as failed. Without it, every finished job reads
 done, as on DIRAC.
+
+## Kill and purge
+
+Both destroy VMs, which on OpenNebula means `terminate-hard`. A VM that powered itself off still
+holds its host's memory and the project's quota until it is destroyed, as DIRAC's
+`cleanupPilots` deals with on every cycle. So `purge` is part of the normal flow: it destroys
+every VM not destroyed yet, and a purged job keeps reading as it ended. `kill` destroys only VMs
+whose job is still active; one whose job has reported is left to power itself off.
+
+DIRAC also destroys, on every cycle, every VM of its own older than a maximum lifetime, found by
+name, to catch VMs it lost track of. interCEde keeps no state, so it cannot know which VMs are
+lost; the consumer purges the handles it holds. A VM whose submit was never recorded is limited
+by its own boot script instead: with `wall_time_s`, the job is stopped when it runs out, and the
+VM powers itself off. Every VM is named `intercede-<random>`, so an operator can find them.
 
 ## What the integration stack plays
 

@@ -1,16 +1,17 @@
 """The cloud backend: one module per capability, joined here.
 
-Each operation is in a module of its own (``submit``), and all of them share ``jobs``: which
+Each operation is in a module of its own (``submit``, ``cancel``), and all of them share ``jobs``: which
 handles are this backend's, and the driver of the configured cloud. This class builds them, and
 checks the backend is open before each operation.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from types import TracebackType
 from typing import Self
 
+from intercede._backends.cloud.cancel import JobCanceller
 from intercede._backends.cloud.driver import Driver
 from intercede._backends.cloud.jobs import Jobs
 from intercede._backends.cloud.opennebula import OpenNebula
@@ -19,8 +20,15 @@ from intercede._backends.credentials import CredentialCache
 from intercede.auth.protocols import CredentialProvider
 from intercede.config import CloudConfig
 from intercede.exceptions import InterCEdeError, RegistryError
-from intercede.models import CopyVars, JobHandle, StatusMap, Submission, SubmissionSpec
-from intercede.protocols import JobBackend
+from intercede.models import (
+    CopyVars,
+    JobHandle,
+    OpOutcome,
+    StatusMap,
+    Submission,
+    SubmissionSpec,
+)
+from intercede.protocols import JobBackend, Killable, Purgeable
 
 # The clouds a configuration's ``driver`` can name.
 DRIVERS: dict[str, Callable[[CloudConfig, CredentialCache], Driver]] = {
@@ -29,7 +37,7 @@ DRIVERS: dict[str, Callable[[CloudConfig, CredentialCache], Driver]] = {
 
 
 class CloudBackend:
-    """A cloud that boots one VM per job: submit and status.
+    """A cloud that boots one VM per job: submit, status, kill and purge.
 
     A VM keeps nothing to collect, so ``OutputRetriever`` and ``Diagnosable`` are absent on
     purpose: the payload moves its own output.
@@ -50,6 +58,7 @@ class CloudBackend:
         self._driver = DRIVERS[settings.driver](settings, self._credentials)
         self._jobs = Jobs(self._driver)
         self._submitter = JobSubmitter(self._jobs)
+        self._canceller = JobCanceller(self._jobs)
         self._closed = False
 
     @classmethod
@@ -106,9 +115,23 @@ class CloudBackend:
         self._check_usable()
         return await self._jobs.status(handles)
 
+    async def kill(
+        self, handles: Sequence[JobHandle]
+    ) -> Mapping[JobHandle, OpOutcome[None]]:
+        self._check_usable()
+        return await self._canceller.kill(handles)
+
+    async def purge(
+        self, handles: Sequence[JobHandle]
+    ) -> Mapping[JobHandle, OpOutcome[None]]:
+        self._check_usable()
+        return await self._canceller.purge(handles)
+
 
 # The type checker proves conformance.
 _backend: type[JobBackend] = CloudBackend
+_kill: type[Killable] = CloudBackend
+_purge: type[Purgeable] = CloudBackend
 _driver: type[Driver] = OpenNebula
 _built_by_registry: Callable[[CloudConfig, CredentialProvider], JobBackend] = (
     CloudBackend.from_settings

@@ -193,6 +193,76 @@ class TestSubmit:
         assert "START_SCRIPT_BASE64" in message  # the rest of the answer is kept
 
 
+class TestKillAndPurge:
+    @pytest.mark.parametrize(
+        ("vm", "killed"),
+        [
+            (VM("1", "0"), True),
+            (VM("3", "3"), True),
+            (VM("3", "3", "0"), False),  # reported: it is powering itself off
+            (VM("8", "0", "0"), False),
+            (VM("6", "0"), False),
+        ],
+        ids=["pending", "running", "reported", "powered-off", "destroyed"],
+    )
+    async def test_kill_destroys_only_a_vm_whose_job_is_active(
+        self, cloud: CloudBackend, one: FakeOne, vm: VM, killed: bool
+    ):
+        job = await started(cloud)
+        one.vms[int(job.id)] = vm
+        outcome = (await cloud.kill([job]))[job]
+        assert outcome.ok
+        assert one.actions == ([("terminate-hard", int(job.id))] if killed else [])
+        if not killed:
+            assert outcome.reason == "already finished"
+
+    @pytest.mark.parametrize(
+        ("vm", "released"),
+        [(VM("3", "3"), True), (VM("8", "0", "0"), True), (VM("6", "0", "0"), False)],
+        ids=["running", "powered-off", "destroyed"],
+    )
+    async def test_purge_destroys_every_vm_not_destroyed_yet(
+        self, cloud: CloudBackend, one: FakeOne, vm: VM, released: bool
+    ):
+        job = await started(cloud)
+        one.vms[int(job.id)] = vm
+        outcome = (await cloud.purge([job]))[job]
+        assert outcome.ok
+        assert one.actions == ([("terminate-hard", int(job.id))] if released else [])
+        if not released:
+            assert outcome.reason == "already released"
+
+    async def test_a_purged_job_keeps_its_ending(
+        self, cloud: CloudBackend, one: FakeOne
+    ):
+        job = await started(cloud)
+        one.vms[int(job.id)] = VM("8", "0", "3")
+        await cloud.purge([job])
+        assert await cloud.get_status([job]) == {job: JobStatus.FAILED}
+
+    async def test_a_vm_the_cloud_will_not_destroy(
+        self, cloud: CloudBackend, one: FakeOne
+    ):
+        jobs = list((await cloud.submit(SPEC, copies=2)).handles.values())
+        for job in jobs:
+            one.vms[int(job.id)] = VM("3", "3")
+        one.unmovable[int(jobs[0].id)] = "[one.vm.action] VM is locked"
+        outcomes = await cloud.kill(jobs)
+        assert not outcomes[jobs[0]].ok
+        assert "locked" in (outcomes[jobs[0]].reason or "")
+        assert outcomes[jobs[1]].ok
+
+    @pytest.mark.parametrize("operation", ["kill", "purge"])
+    async def test_a_vm_the_cloud_does_not_list(
+        self, cloud: CloudBackend, one: FakeOne, operation: str
+    ):
+        job = await started(cloud)
+        one.vms.clear()
+        outcome = (await getattr(cloud, operation)([job]))[job]
+        assert not outcome.ok and outcome.reason == "unknown job"
+        assert one.actions == []
+
+
 class TestRefused:
     @pytest.mark.parametrize(
         ("fields", "match"),

@@ -59,6 +59,9 @@ class FakeOne:
         default_factory=list
     )  # each instantiation's extra
     calls: list[str] = field(default_factory=list)
+    actions: list[tuple[str, int]] = field(default_factory=list)  # each VM action taken
+    # VMs whose actions oned refuses, with its message.
+    unmovable: dict[int, str] = field(default_factory=dict)
     # Answer instantiation number n (from 0) with a failure, when it returns a message.
     refuse: Callable[[int, str], str | None] = lambda n, extra: None
     # Answer a method with this instead, e.g. broken XML.
@@ -114,6 +117,19 @@ class FakeOne:
         vm = len(self.vms) + 100
         self.vms[vm] = VM()
         return [True, vm, 0]
+
+    def one_vm_action(self, action: str, vm_id: int) -> list[Any]:
+        if vm_id in self.unmovable:
+            return [False, self.unmovable[vm_id], 2048]
+        if vm_id not in self.vms:
+            return [
+                False,
+                f"[one.vm.action] Error getting virtual machine [{vm_id}].",
+                1024,
+            ]
+        self.actions.append((action, vm_id))
+        self.vms[vm_id].state, self.vms[vm_id].lcm = "6", "0"  # DONE: destroyed
+        return [True, vm_id, 0]
 
     def one_vmpool_infoset(self, ids: str, extended: bool) -> list[Any]:
         pool = ET.Element("VM_POOL")

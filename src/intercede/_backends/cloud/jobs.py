@@ -7,9 +7,9 @@ cloud's API.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 
-from intercede._backends.cloud.driver import Driver
+from intercede._backends.cloud.driver import Driver, State
 from intercede._backends.common import owned_ids, statuses
 from intercede.models import JobHandle, JobID, StatusMap
 
@@ -39,5 +39,11 @@ class Jobs:
 
     async def status(self, handles: Sequence[JobHandle]) -> StatusMap:
         """Return the status of each job, in the caller's order."""
-        states = await self.driver.states(self.ids(handles))
-        return statuses(handles, self.owns, states)
+        states = await self.states(self.ids(handles))
+        return statuses(
+            handles, self.owns, {vm: state.status for vm, state in states.items()}
+        )
+
+    async def states(self, ids: Sequence[JobID]) -> Mapping[JobID, State]:
+        """Return what the cloud says of each VM it knows and lets us see."""
+        return await self.driver.states(ids)

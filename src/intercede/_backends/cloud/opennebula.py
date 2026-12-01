@@ -10,7 +10,8 @@ The VM reports its job's exit status through OneGate (``TOKEN = "YES"``) before 
 itself off, as ``INTERCEDE_EXIT_STATUS`` in its user template. Whatever the VM's state, a
 reported status is the job's: DONE or FAILED. A VM that powered off without reporting (OneGate
 was out of its reach) reads DONE, as DIRAC's cloud CE reads every stopped VM: it finished,
-whether its job succeeded is unknown. A VM destroyed before it reported reads ABORTED.
+whether its job succeeded is unknown. A VM destroyed before it reported reads ABORTED: killed.
+A VM destroyed after it reported (purged) keeps reading as its job ended.
 
 The API is the standard library's XML-RPC client, a client per call, in a thread: a call is
 short, and nothing is shared between threads.
@@ -29,7 +30,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from intercede._backends.cloud.driver import Flavor
+from intercede._backends.cloud.driver import Flavor, State
+from intercede._backends.common import in_parallel
 from intercede._backends.credentials import CredentialCache, credential_requirements
 from intercede.auth.models import APIKey
 from intercede.config import CloudConfig
@@ -42,6 +44,9 @@ from intercede.models import JobID, JobStatus
 
 # How long one API call may take before the cloud counts as unreachable.
 TIMEOUT_S = 60
+
+# How many VMs are destroyed at once: oned takes one per call.
+PARALLEL_ACTIONS = 8
 
 # oned's error codes (the third value of a failed answer).
 _AUTHENTICATION = 0x0100
@@ -68,6 +73,7 @@ fi
 
 # STATE, and LCM_STATE while ACTIVE (OpenNebula's VirtualMachine::VM_STATE, LCM_STATE).
 _ACTIVE = "3"
+_DONE = "6"
 _STATES = {
     "0": JobStatus.WAITING,  # INIT
     "1": JobStatus.WAITING,  # PENDING: waiting for a host
@@ -85,6 +91,11 @@ _BOOTING = frozenset({"0", "1", "2"})  # LCM_INIT, PROLOG, BOOT: the job has not
 _LCM_FAILURES = frozenset(
     {"36", "37", "38", "39", "40", "41", "42", "44", "46", "47", "48", "49", "50", "61"}
 )
+
+
+def vm_state(vm: ET.Element) -> State:
+    """What one VM's ``<VM>`` document says of it."""
+    return State(status=vm_status(vm), gone=vm.findtext("STATE") == _DONE)
 
 
 def vm_status(vm: ET.Element) -> JobStatus:
@@ -187,7 +198,7 @@ class OpenNebula:
             )
         return JobID(str(value))
 
-    async def states(self, ids: Sequence[JobID]) -> Mapping[JobID, JobStatus]:
+    async def states(self, ids: Sequence[JobID]) -> Mapping[JobID, State]:
         if not ids:
             return {}
         # One call for every VM asked about; those the user may not see are left out.
@@ -197,9 +208,19 @@ class OpenNebula:
                 f"{self.resource} did not list the VMs: {value}"
             )
         return {
-            JobID(vm.findtext("ID", "")): vm_status(vm)
+            JobID(vm.findtext("ID", "")): vm_state(vm)
             for vm in _parse(value, self.resource).findall("VM")
         }
+
+    async def destroy(self, ids: Sequence[JobID]) -> Mapping[JobID, str | None]:
+        async def one(vm: JobID) -> str | None:
+            # Hard: a VM being destroyed has nothing left to shut down cleanly for. oned takes
+            # it in every state, also from a VM destroyed already.
+            ok, value, _ = await self._call("one.vm.action", "terminate-hard", int(vm))
+            return None if ok else str(value)
+
+        reasons = await in_parallel((one(vm) for vm in ids), PARALLEL_ACTIONS)
+        return dict(zip(ids, reasons, strict=True))
 
     # -- what the configuration names -------------------------------------
 
