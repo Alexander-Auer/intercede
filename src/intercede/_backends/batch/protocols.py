@@ -109,6 +109,8 @@ class Transport(Protocol):
             ResourceUnavailableError: The copy failed, or did not finish
                 within ``timeout``.
             AuthenticationError: The resource rejected the credentials.
+            CredentialUnavailableError: The credential provider gave no usable
+                credential.
 
         """
         ...
