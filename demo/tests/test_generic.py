@@ -237,3 +237,61 @@ async def test_outside_a_contract_call_nothing_is_recorded():
 @pytest.fixture(autouse=True)
 def _installed() -> None:
     doors.install()
+
+
+def test_a_stack_s_fingerprint_changes_when_it_mints_new_credentials(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    from demo import columns as module
+
+    folder = tmp_path / "credentials" / "stack"
+    folder.mkdir(parents=True)
+    secret = folder / "secret"
+    secret.write_text("first")
+    monkeypatch.setattr(
+        module.build,
+        "static_config",
+        lambda stack: {"credentials": {"path": "credentials/stack"}},
+    )
+    monkeypatch.setattr(module, "compose_file", lambda stack: tmp_path / "compose.yml")
+    before = module.minted("any")
+    assert before is not None and module.minted("any") == before  # read again: the same
+    secret.write_text("second, from a restart")
+    assert module.minted("any") != before
+
+
+async def test_a_stack_restarted_between_two_checks_gets_its_backend_rebuilt(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from demo import columns as module
+    from intercede._backends.fake import FakeBackend
+
+    board = Columns(Tracer(Bus()))
+    column = next(c for c in board.columns.values() if c.stack)
+    for other in board.columns.values():
+        if other is not column:
+            other.stack = None  # only this one is checked
+    now = {"minted": "at the first start"}
+    built: list[str | None] = []
+
+    async def usable(self: Columns, column: object) -> None:
+        return None
+
+    async def build_live(
+        self: Columns, column: module.Column, exits: object, keep: bool
+    ) -> object:
+        column.minted = module.minted(column.stack)  # as the real one records it
+        built.append(column.minted)
+        return traced_backend(FakeBackend(), column.id, "LIVE", self.tracer)
+
+    monkeypatch.setattr(module, "minted", lambda stack: now["minted"])
+    monkeypatch.setattr(Columns, "_problem", usable)
+    monkeypatch.setattr(Columns, "_build_live", build_live)
+    await board.refresh()
+    await board.refresh()  # nothing changed: the backend is kept
+    assert built == ["at the first start"]
+    now["minted"] = "after a restart"  # faster than a check could see it down
+    await board.refresh()
+    assert built == ["at the first start", "after a restart"]
+    assert column.state == "online"
+    await board.close()

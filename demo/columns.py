@@ -55,6 +55,8 @@ class Column:
     fake: FakeBackend | None = None  # the Fake column's own backend, for its test hooks
     exits: AsyncExitStack | None = None
     caps: list[str] = field(default_factory=list)
+    # What the stack had minted when the backend was built: see ``minted``.
+    minted: str | None = None
 
     def as_event(self) -> dict[str, Any]:
         return {
@@ -152,6 +154,12 @@ class Columns:
             if problem is None and column.state != "online":
                 await self._open(column, self._build_live)
                 changed = True
+            elif problem is None and column.minted != minted(column.stack):
+                # The stack restarted between two checks: its new credentials (a
+                # secret, a host key) replace the ones the backend was built with.
+                await self._close(column)
+                await self._open(column, self._build_live)
+                changed = True
             elif problem is not None and column.state == "online":
                 await self._close(column)
                 column.state, column.reason = "offline", problem
@@ -223,6 +231,7 @@ class Columns:
                 compose_file(column.stack), column.stack, column.id, self.tracer
             )
             return traced_backend(agent, column.id, column.source, self.tracer)
+        column.minted = minted(column.stack)  # before reading: a later change is seen
         config = client_config(column.stack)
         build.trust(column.stack, config)
         held = [credential(column.stack, config)] if "credentials" in config else []
@@ -254,6 +263,32 @@ class Columns:
             except FileNotFoundError as exc:
                 return f"{Path(exc.filename).name} is missing: the stack is not running"
         return None
+
+
+def minted(stack_id: str) -> str | None:
+    """Say what a stack minted at its last start, as a fingerprint of its credentials folder.
+
+    A stack makes new credentials each time it starts (a secret, a token, an SSH
+    host key), in the folder its client configuration names. A fingerprint that
+    differs from the one a column was built with means the stack has restarted.
+    """
+    section = (build.static_config(stack_id) or {}).get("credentials")
+    if not section:
+        return None
+    folder = compose_file(stack_id).parent / section["path"]
+    try:
+        files = sorted(
+            (
+                str(path.relative_to(folder)),
+                path.stat().st_mtime_ns,
+                path.stat().st_size,
+            )
+            for path in folder.rglob("*")
+            if path.is_file()
+        )
+    except OSError:  # removed while it was read: the stack is stopping
+        return None
+    return repr(files)
 
 
 def _address(backend: dict[str, Any]) -> tuple[str, int] | None:
