@@ -46,6 +46,17 @@ New:
 - The theme follows the system, or is set to light or dark.
 - A chosen class's arrows are drawn in blue and the others fade, so what it touches stands
   out. The source view has line numbers.
+- **The whole package at once.** An area inside another (`_backends.batch.scheduler` in
+  `_backends.batch`) is drawn inside its frame. Arrows of one kind from one area to another
+  are drawn as one, from frame to frame, labelled with how many it stands for (×8); hover it
+  for the list. A chosen class's own arrows are still drawn, each on its own, in blue.
+  *Group arrows between areas* switches this off; a class's neighbours and a traced call
+  always show every arrow.
+- Zoomed out too far to read the boxes, each area's name is written large over its frame, so
+  the drawing reads as a map. **Double-click** a frame to zoom to it, and an empty spot to fit
+  everything again.
+- While the drawing is dragged or zoomed, its lines are drawn plainly (no smoothing, no dashes),
+  which keeps it quick on a large screen; a moment after it stops it is drawn in full again.
 
 ## Trace a call
 

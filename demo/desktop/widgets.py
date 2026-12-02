@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QEnterEvent,
@@ -38,7 +38,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .items import ClassItem
+from .items import AreaItem, ClassItem
 from .style import is_dark, mono
 
 
@@ -66,6 +66,9 @@ def tool(icon_name: str, tip: str, act: Callable[[], Any]) -> QToolButton:
 
 
 # -- the canvas --------------------------------------------------------------------------
+
+
+SETTLE_MS = 180  # how long the view must be still before it is drawn in full
 
 
 class Canvas(QGraphicsView):
@@ -96,6 +99,13 @@ class Canvas(QGraphicsView):
         self.moved = False
         self.bounds = QRectF()
         self.fit_pending = False  # asked to fit before the canvas had its size
+        # While it is dragged or zoomed, the drawing is plainer and so quicker: no
+        # antialiasing for lines and shapes (text keeps it), no dashes. Drawn in full
+        # again once it has been still for a moment.
+        self.settle = QTimer(self)
+        self.settle.setSingleShot(True)
+        self.settle.setInterval(SETTLE_MS)
+        self.settle.timeout.connect(self.settled)
 
         self.zoom_box = QFrame(self)
         self.zoom_box.setObjectName("floating")
@@ -179,6 +189,19 @@ class Canvas(QGraphicsView):
         margin = max(bounds.width(), bounds.height(), 2000) * 3
         self.setSceneRect(bounds.adjusted(-margin, -margin, margin, margin))
 
+    def moving(self) -> None:
+        """The view is moving: draw plainly until it stops."""
+        if self.renderHints() & QPainter.RenderHint.Antialiasing:
+            self.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        self.settle.start()
+
+    def settled(self) -> None:
+        """The view stopped: draw in full again, the boxes cached while moving too."""
+        self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        for item in self.items(self.viewport().rect()):
+            item.update()  # a box's cached picture was made plainly
+        self.viewport().update()
+
     def scale_now(self) -> float:
         return self.transform().m11()
 
@@ -187,6 +210,7 @@ class Canvas(QGraphicsView):
         self.zoom_label.setText(f"{round(k * 100)}%")
 
     def zoom(self, factor: float, at: QPoint | None = None) -> None:
+        self.moving()
         k = min(max(self.scale_now() * factor, 0.05), 4.0)
         anchor = at if at is not None else self.viewport().rect().center()
         before = self.mapToScene(anchor)
@@ -208,14 +232,14 @@ class Canvas(QGraphicsView):
             self.fit_pending = True
             return
         self.fit_pending = False
+        self.fit_rect(self.bounds)
+
+    def fit_rect(self, rect: QRectF) -> None:
+        """Zoom so ``rect`` fills the view, and centre it."""
         view = self.viewport().rect()
-        k = min(
-            view.width() / self.bounds.width(),
-            view.height() / self.bounds.height(),
-            1.5,
-        )
+        k = min(view.width() / rect.width(), view.height() / rect.height(), 1.5)
         self._scaled(k * 0.92)
-        self.centerOn(self.bounds.center())
+        self.centerOn(rect.center())
 
     def centre_on(self, rect: QRectF) -> None:
         self._scaled(max(self.scale_now(), 0.8))
@@ -235,6 +259,7 @@ class Canvas(QGraphicsView):
                 if not self.moved:
                     self.viewport().setCursor(Qt.CursorShape.ClosedHandCursor)
                 self.moved = True
+                self.moving()
                 h, v = self.horizontalScrollBar(), self.verticalScrollBar()
                 h.setValue(h.value() - delta.x())
                 v.setValue(v.value() - delta.y())
@@ -256,6 +281,21 @@ class Canvas(QGraphicsView):
                     self.clicked.emit(item.cid)
             return
         super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:  # noqa: N802 (Qt's name)
+        """Fit the area double-clicked, the innermost one there; outside them, everything."""
+        if event.button() != Qt.MouseButton.LeftButton:
+            super().mouseDoubleClickEvent(event)
+            return
+        at = event.position().toPoint()
+        areas = [i for i in self.items(at) if isinstance(i, AreaItem)]
+        if any(isinstance(i, ClassItem) for i in self.items(at)):
+            super().mouseDoubleClickEvent(event)
+        elif areas:
+            smallest = min(areas, key=lambda a: a.rect.width() * a.rect.height())
+            self.fit_rect(smallest.rect)
+        else:
+            self.fit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 (Qt's name)
         steps = event.angleDelta().y() / 120

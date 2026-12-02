@@ -6,6 +6,8 @@ The window itself is tested in ``test_desktop_window.py``, where Qt is installed
 from __future__ import annotations
 
 import json
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +18,25 @@ import pytest
 from demo.desktop import diagram as d
 
 DEMO = Path(__file__).resolve().parents[1]
+
+
+def _graphviz() -> str | None:
+    """A Graphviz as recent as the app is installed with (12), or None.
+
+    Older ones place an arrow drawn between two frames wrongly.
+    """
+    for dot in (str(Path(sys.prefix) / "bin" / "dot"), shutil.which("dot")):
+        if dot and os.access(dot, os.X_OK):
+            said = subprocess.run(  # noqa: S603  (Graphviz, asked its version)
+                [dot, "-V"], capture_output=True, text=True, check=False
+            ).stderr
+            version = re.search(r"version (\d+)", said)
+            if version and int(version.group(1)) >= 12:
+                return dot
+    return None
+
+
+GRAPHVIZ = _graphviz()
 
 
 def _class(cid: str, name: str, area: str, kind: str = "class", **extra) -> dict:
@@ -147,6 +168,115 @@ def test_graphviz_places_boxes_of_the_size_they_are_drawn(model):
     assert layout.nodes["c0"].y < layout.nodes["c1"].y
     holds = layout.edges[1]
     assert holds.label_at is not None and len(holds.points) % 3 == 1
+
+
+@pytest.fixture
+def nested() -> dict:
+    """Two areas inside a package that has no classes, one beside them, one inside one."""
+    return {
+        "package": "pkg",
+        "areas": [
+            {"name": n, "doc": ""}
+            for n in ("pkg.x.one", "pkg.x.two", "pkg.x.two.deep", "pkg.y")
+        ],
+        "classes": [
+            _class("p1", "Readable", "pkg.y", "protocol"),
+            _class("p2", "Writable", "pkg.y", "protocol"),
+            _class("a1", "OneReader", "pkg.x.one"),
+            _class("a2", "OneWriter", "pkg.x.one"),
+            _class("b1", "TwoReader", "pkg.x.two"),
+            _class("b2", "Deep", "pkg.x.two.deep"),
+        ],
+        "relations": [
+            {"kind": "implements", "from": "a1", "to": "p1"},
+            {"kind": "implements", "from": "a2", "to": "p1"},
+            {"kind": "implements", "from": "a2", "to": "p2"},
+            {"kind": "implements", "from": "b1", "to": "p1"},
+            {"kind": "holds", "from": "a1", "to": "a2", "label": "_w"},
+            {"kind": "holds", "from": "b2", "to": "b1", "label": "_r"},
+            {"kind": "holds", "from": "b2", "to": "b1", "label": "_r2"},
+            {"kind": "holds", "from": "b1", "to": "b2", "label": "_d"},
+            {"kind": "holds", "from": "b1", "to": "b2", "label": "_d2"},
+        ],
+    }
+
+
+def test_an_area_is_framed_inside_the_area_it_is_part_of(nested):
+    frames = d.frames(nested, nested["classes"])
+    assert {name: (f.title, f.parent) for name, f in frames.items()} == {
+        "pkg.y": ("y", None),
+        "pkg.x": ("x", None),  # no classes of its own, but holds two areas
+        "pkg.x.one": ("one", "pkg.x"),
+        "pkg.x.two": ("two", "pkg.x"),
+        "pkg.x.two.deep": ("deep", "pkg.x.two"),
+    }
+    # a package around a single area is not framed
+    alone = [c for c in nested["classes"] if c["area"] != "pkg.x.two"]
+    alone = [c for c in alone if c["area"] != "pkg.x.two.deep"]
+    assert d.frames(nested, alone)["pkg.x.one"] == d.Frame("pkg.x.one", "x.one", None)
+    assert "pkg.x" not in d.frames(nested, alone)
+
+
+def test_arrows_between_two_areas_are_drawn_as_one(nested):
+    drawn = d.group_arrows(nested["classes"], nested["relations"])
+    grouped = [r for r in drawn if r.get("grouped")]
+    assert len(grouped) == 1
+    assert grouped[0]["kind"] == "implements" and grouped[0]["label"] == "×3"
+    assert [(r["from"], r["to"]) for r in grouped[0]["grouped"]] == [
+        ("a1", "p1"),
+        ("a2", "p1"),
+        ("a2", "p2"),
+    ]
+    # alone of its kind between its areas, within an area, or into an area inside
+    # its own: each drawn as it is
+    assert [r for r in drawn if not r.get("grouped")] == nested["relations"][3:]
+
+
+@pytest.mark.skipif(GRAPHVIZ is None, reason="Graphviz 12 or newer is not installed")
+def test_graphviz_draws_areas_inside_areas_and_grouped_arrows_between_them(nested):
+    classes = nested["classes"]
+    drawn = d.group_arrows(classes, nested["relations"])
+    sizes = {c["id"]: (90.0, 36.0) for c in classes}
+    text = d.dot_text(nested, classes, drawn, sizes)
+    layout = d.parse_layout(d.run_dot(text, GRAPHVIZ or "dot"), drawn)
+
+    def within(inner: d.Box, outer: d.Box) -> bool:
+        return (
+            outer.x <= inner.x
+            and inner.x + inner.w <= outer.x + outer.w
+            and outer.y <= inner.y
+            and inner.y + inner.h <= outer.y + outer.h
+        )
+
+    areas = layout.areas
+    assert set(areas) == {"pkg.x", "pkg.x.one", "pkg.x.two", "pkg.x.two.deep", "pkg.y"}
+    assert within(areas["pkg.x.one"], areas["pkg.x"])
+    assert within(areas["pkg.x.two.deep"], areas["pkg.x.two"])
+    assert within(layout.nodes["b2"], areas["pkg.x.two.deep"])
+    # the grouped arrow ends at the frames, not inside them at a class
+    group = next(e for e in layout.edges if e.relation.get("grouped"))
+    start, end = group.points[0][1], group.points[-1][1]
+    one, protocols = areas["pkg.x.one"], areas["pkg.y"]
+    assert abs(start - (protocols.y + protocols.h)) < 3  # leaves the protocols' frame
+    assert abs(end - one.y) < 3  # and reaches the frame of the area implementing them
+
+
+def test_an_arrow_of_a_group_is_drawn_from_box_to_box():
+    boxes = {
+        "low": d.Box(0, 200, 80, 30),
+        "high": d.Box(300, 0, 80, 30),
+        "beside": d.Box(500, 205, 80, 30),
+    }
+    implements = {"kind": "implements", "from": "low", "to": "high"}
+    edge = d.direct_edge(implements, boxes)
+    # from the general end, the protocol above, to the top of the class below
+    assert edge.points[0] == (340, 30) and edge.points[-1] == (40, 200)
+    assert len(edge.points) == 4 and edge.label_at is None
+    holds = {"kind": "holds", "from": "low", "to": "beside", "label": "_x"}
+    edge = d.direct_edge(holds, boxes)
+    (x0, y0), (_, top), _, (x3, y3) = edge.points
+    assert (x0, y0, x3, y3) == (40, 200, 540, 205) and top < 200  # up and over
+    assert edge.label_at is not None and edge.label_at[1] < 200
 
 
 def test_the_model_is_the_same_each_time_the_code_is_read():

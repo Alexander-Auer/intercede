@@ -288,6 +288,8 @@ class EdgeItem(QGraphicsItem):
         self.kind: str = relation["kind"]
         self.ends = (relation["from"], relation["to"])
         self.label: str = relation.get("label", "")
+        # The arrows this one stands for, when it is drawn between two areas for them.
+        self.grouped: tuple[Mapping[str, Any], ...] = relation.get("grouped", ())
         self.fonts = fonts
         self.colours = THEMES["light"]
         self.lit = False  # one end is the chosen class
@@ -337,7 +339,11 @@ class EdgeItem(QGraphicsItem):
         else:
             line = mix(c["ink-2"], 0.75, c["bg"])
             width = 1.2
-        pen = QPen(line, width, LINE_STYLE[self.kind])
+        # While the view moves it draws without antialiasing (Canvas.moving): then
+        # the dashes go too, the most costly part of an arrow, until it stops.
+        moving = not painter.testRenderHint(QPainter.RenderHint.Antialiasing)
+        style = Qt.PenStyle.SolidLine if moving else LINE_STYLE[self.kind]
+        pen = QPen(line, width, style)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
         painter.setBrush(Qt.BrushStyle.NoBrush)
@@ -364,8 +370,9 @@ class AreaItem(QGraphicsItem):
         self.rect = rect
         self.fonts = fonts
         self.colours = THEMES["light"]
+        # Not cached: a frame is cheap to paint, and a large one zoomed in made a
+        # picture bigger than the screen, painted again on every move.
         self.setZValue(-2)  # under the arrows
-        self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
 
     def set_colours(self, colours: dict[str, str]) -> None:
         self.colours = colours
@@ -392,3 +399,79 @@ class AreaItem(QGraphicsItem):
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
             self.title,
         )
+
+
+class AreaName(QGraphicsItem):
+    """An area's name over its frame, drawn only when zoomed out too far to read its title.
+
+    Then the boxes cannot be read either, so the name goes over them, as large as it
+    takes to be read: the whole package seen at once is a map of its areas.
+    """
+
+    READABLE = 9.0  # on screen, in pixels: smaller than this and the title gives way
+    SHOWN = 15.0  # how large the name is then drawn, on screen
+
+    def __init__(self, area: AreaItem, outer: AreaName | None = None) -> None:
+        super().__init__()
+        self.area = area
+        self.outer = outer  # the name of the area this one is inside, kept clear of
+        self.setZValue(2)  # over the boxes and the arrows
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+
+    def boundingRect(self) -> QRectF:  # noqa: N802 (Qt's name)
+        return self.area.rect
+
+    def shape(self) -> QPainterPath:
+        """Nothing: it is only written over the drawing, so a click goes to what is under it."""
+        return QPainterPath()
+
+    def shown_at(self, scale: float) -> tuple[QRectF, QFont] | None:
+        """Where the name goes at ``scale``, and its font; None when the title can be read."""
+        title = self.area.fonts.title
+        if QFontMetricsF(title).height() * scale >= self.READABLE:
+            return None
+        font = QFont(title)  # sized in pixels, as the app's fonts are
+        font.setWeight(QFont.Weight.Bold)
+        size = self.SHOWN / scale
+        font.setPixelSize(max(1, round(size)))
+        metrics = QFontMetricsF(font)
+        frame = self.area.rect
+        pad = metrics.height() * 0.3
+        room = frame.width() - 2 * pad
+        if metrics.horizontalAdvance(self.area.title) > room:  # as large as fits
+            size *= room / metrics.horizontalAdvance(self.area.title)
+            font.setPixelSize(max(1, round(size)))
+            metrics = QFontMetricsF(font)
+        w = metrics.horizontalAdvance(self.area.title) + 2 * pad
+        h = metrics.height() + pad
+        pill = QRectF(frame.x() + pad / 2, frame.y() + pad / 2, w, h)
+        outer = self.outer
+        while outer is not None:  # below the names of the areas it is inside
+            shown = outer.shown_at(scale)
+            if shown is not None and shown[0].intersects(pill):
+                pill.moveTop(shown[0].bottom() + pad / 2)
+            outer = outer.outer
+        return pill, font
+
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        widget: QWidget | None = None,
+    ) -> None:
+        shown = self.shown_at(
+            option.levelOfDetailFromTransform(painter.worldTransform())
+        )
+        if shown is None:
+            return
+        pill, font = shown
+        c = self.area.colours
+        painter.setPen(Qt.PenStyle.NoPen)
+        fill = QColor(c["panel"])
+        fill.setAlphaF(0.88)
+        painter.setBrush(fill)
+        radius = pill.height() / 3
+        painter.drawRoundedRect(pill, radius, radius)
+        painter.setFont(font)
+        painter.setPen(QColor(c["ink"]))
+        painter.drawText(pill, Qt.AlignmentFlag.AlignCenter, self.area.title)

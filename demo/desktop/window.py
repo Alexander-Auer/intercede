@@ -76,7 +76,7 @@ from PySide6.QtWidgets import (
 
 from . import diagram as d
 from .docs import DocsPage
-from .items import AreaItem, ClassItem, EdgeItem, Fonts, text_size
+from .items import AreaItem, AreaName, ClassItem, EdgeItem, Fonts, text_size
 from .journey import TracePage
 from .present import PresentPage
 from .style import (
@@ -218,6 +218,7 @@ class Window(QMainWindow):
             private=self.stored.value("private", False, type=bool),
             uses=self.stored.value("uses", False, type=bool),
             exceptions=self.stored.value("exceptions", True, type=bool),
+            grouped=self.stored.value("grouped", True, type=bool),
             hidden=set(self.stored.value("hidden", [], type=list) or []),
         )
         self.theme_choice = str(self.stored.value("theme", "system"))
@@ -235,6 +236,8 @@ class Window(QMainWindow):
         self.shown: tuple[list[Any], list[Any]] = ([], [])
         self.items: dict[str, ClassItem] = {}
         self.edges: list[EdgeItem] = []
+        self.direct: list[EdgeItem] = []  # the chosen class's own arrows, out of groups
+        self.frames: dict[str, d.Frame] = {}  # the frames drawn, by area
         self.request = 0
         self.then: list[Callable[[], None]] = []  # to do once the next layout is drawn
         self.fit_next = False
@@ -395,6 +398,7 @@ class Window(QMainWindow):
             ("private", "Private members"),
             ("uses", "“Uses” arrows"),
             ("exceptions", "Exceptions"),
+            ("grouped", "Group arrows between areas"),
         ]:
             switch = Switch(text)
             switch.setChecked(getattr(self.settings, key))
@@ -649,6 +653,7 @@ class Window(QMainWindow):
         for item in self.scene.items():
             if isinstance(item, ClassItem | EdgeItem | AreaItem):
                 item.set_colours(c)
+        self.scene.update()  # the areas' names take their frames' colours
         if self.chosen:
             self.choose(self.chosen)
 
@@ -782,7 +787,7 @@ class Window(QMainWindow):
     # -- what is drawn ----------------------------------------------------------------
 
     def save_settings(self) -> None:
-        for key in ("members", "private", "uses", "exceptions"):
+        for key in ("members", "private", "uses", "exceptions", "grouped"):
             self.stored.setValue(key, getattr(self.settings, key))
         self.stored.setValue("hidden", sorted(self.settings.hidden))
 
@@ -839,12 +844,17 @@ class Window(QMainWindow):
             )
         self.text = d.mermaid_text(model, classes, relations, self.settings)
         self.shown = (classes, relations)
+        # The whole package reads best with the arrows between areas grouped; a class
+        # and its neighbours, or a traced call, are few enough to draw every arrow.
+        drawn = relations
+        if self.settings.grouped and self.focus is None and self.path is None:
+            drawn = d.group_arrows(classes, relations)
         self.then = list(then or [])
         self.fit_next = fit
         self.request += 1
         if not classes:
             self.scene.clear()
-            self.items, self.edges = {}, []
+            self.items, self.edges, self.direct = {}, [], []
             self.canvas.show_status("Nothing to draw: switch an area on")
             return
         sizes = {
@@ -852,16 +862,16 @@ class Window(QMainWindow):
             for c in classes
         }
         texts = {}
-        for c in classes:
-            title = d.short(model, c["area"])
-            w, h = text_size(title, self.fonts.title)
-            texts[title] = (w + 24, h + 12)
-        for r in relations:
+        self.frames = d.frames(model, classes)
+        for frame in self.frames.values():
+            w, h = text_size(frame.title, self.fonts.title)
+            texts[frame.title] = (w + 24, h + 12)
+        for r in drawn:
             if r.get("label"):
                 w, h = text_size(r["label"], self.fonts.label, pad=3)
                 texts[r["label"]] = (w + 10, h + 2)
-        dot = d.dot_text(model, classes, relations, sizes, texts)
-        if not self.layouter.request(self.request, dot, relations):
+        dot = d.dot_text(model, classes, drawn, sizes, texts)
+        if not self.layouter.request(self.request, dot, drawn):
             self.canvas.show_status("Laying out…")
 
     def laid_out(self, number: int, layout: d.Layout) -> None:
@@ -869,15 +879,23 @@ class Window(QMainWindow):
             return  # a newer view was asked for meanwhile
         classes, _ = self.shown
         self.scene.clear()
-        self.items, self.edges = {}, []
-        for area, box in layout.areas.items():
+        self.items, self.edges, self.direct = {}, [], []
+        names: dict[str, AreaName] = {}
+        for area, box in layout.areas.items():  # an outer area before those inside it
             rect = QRectF(box.x, box.y, box.w, box.h)
-            area_item = AreaItem(d.short(self.model, area), rect, self.fonts)
+            frame = self.frames.get(area)
+            title = frame.title if frame else d.short(self.model, area)
+            area_item = AreaItem(title, rect, self.fonts)
             area_item.set_colours(self.colours)
             self.scene.addItem(area_item)
+            outer = names.get(frame.parent) if frame and frame.parent else None
+            names[area] = AreaName(area_item, outer)
+            self.scene.addItem(names[area])
         for edge in layout.edges:
             item = EdgeItem(edge.relation, edge.points, edge.label_at, self.fonts)
             item.set_colours(self.colours)
+            if item.grouped:
+                item.setToolTip("\n".join(self.said(r) for r in item.grouped))
             self.scene.addItem(item)
             self.edges.append(item)
         for c in classes:
@@ -903,7 +921,21 @@ class Window(QMainWindow):
 
     def counts(self) -> str:
         classes, relations = self.shown
-        return f"{len(classes)} classes · {len(relations)} arrows"
+        grouped = sum(len(e.grouped) for e in self.edges)
+        between = f", {grouped} of them grouped by area" if grouped else ""
+        return f"{len(classes)} classes · {len(relations)} arrows{between}"
+
+    def said(self, relation: dict[str, Any]) -> str:
+        """An arrow in words, as a grouped arrow's tip lists it."""
+        verb = {
+            "inherits": "inherits from",
+            "implements": "implements",
+            "holds": "holds",
+            "uses": "uses",
+        }.get(relation["kind"], relation["kind"])
+        label = f" as {relation['label']}" if relation.get("label") else ""
+        a, b = (self.by_id[relation[end]]["name"] for end in ("from", "to"))
+        return f"{a} {verb} {b}{label}"
 
     def show_counts(self) -> None:
         if self.shown[0]:
@@ -918,8 +950,11 @@ class Window(QMainWindow):
                 chosen=cid == self.chosen, found=found, dimmed=bool(query) and not found
             )
         chosen = self.chosen if self.chosen in self.items else None
+        self.draw_direct(chosen)
         for edge in self.edges:
-            if chosen is not None:
+            if edge.grouped:  # its own arrows are drawn for the chosen class
+                lit = False
+            elif chosen is not None:
                 lit = chosen in edge.ends
             elif self.path is not None:  # the calls of the traced call
                 lit = edge.kind == "calls"
@@ -929,6 +964,27 @@ class Window(QMainWindow):
                 (chosen is not None or self.path is not None) and not lit
             )
             edge.set_state(lit=lit, faded=faded)
+
+    def draw_direct(self, chosen: str | None) -> None:
+        """Draw the chosen class's arrows that a grouped arrow stands for, each on its own."""
+        for item in self.direct:
+            self.scene.removeItem(item)
+        self.direct = []
+        if chosen is None:
+            return
+        boxes = {
+            cid: d.Box(item.x(), item.y(), *item.size)
+            for cid, item in self.items.items()
+        }
+        for group in self.edges:
+            for r in group.grouped:
+                if chosen in (r["from"], r["to"]):
+                    edge = d.direct_edge(r, boxes)
+                    item = EdgeItem(r, edge.points, edge.label_at, self.fonts)
+                    item.set_colours(self.colours)
+                    item.set_state(lit=True, faded=False)
+                    self.scene.addItem(item)
+                    self.direct.append(item)
 
     # -- search -----------------------------------------------------------------------
 

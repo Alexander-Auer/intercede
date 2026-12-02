@@ -18,8 +18,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # Qt WebEngine draws offscreen only in software, and without the sandbox's GPU process.
 os.environ.setdefault("QTWEBENGINE_CHROMIUM_FLAGS", "--disable-gpu --no-sandbox")
 
-from PySide6.QtCore import QCoreApplication, QEventLoop, Qt, QUrl  # noqa: E402
-from PySide6.QtWidgets import QApplication  # noqa: E402
+from PySide6.QtCore import (  # noqa: E402
+    QCoreApplication,
+    QEventLoop,
+    QPoint,
+    QPointF,
+    Qt,
+    QUrl,
+)
+from PySide6.QtWidgets import (  # noqa: E402
+    QApplication,
+    QStyleOptionGraphicsItem,
+)
 
 from demo.desktop.present import PresentPage  # noqa: E402
 from demo.desktop.window import Window, checkout_python  # noqa: E402
@@ -79,6 +89,108 @@ def test_a_class_not_drawn_is_shown_with_its_neighbours(app, window):
     window.unfocus()
     window.switches["exceptions"].setChecked(True)
     _until(app, lambda: len(window.items) == len(window.model["classes"]))
+
+
+def test_arrows_between_areas_are_grouped_and_a_chosen_class_shows_its_own(app, window):
+    grouped = [e for e in window.edges if e.grouped]
+    assert grouped and "grouped by area" in window.canvas.status.text()
+    assert len(window.edges) + sum(len(e.grouped) - 1 for e in grouped) == len(
+        window.shown[1]
+    )
+    member = grouped[0].grouped[0]
+    assert window.by_id[member["from"]]["name"] in grouped[0].toolTip()
+    window.choose(member["from"])
+    own = [(e.ends, e.kind) for e in window.direct]
+    assert ((member["from"], member["to"]), member["kind"]) in own
+    assert all(e.lit for e in window.direct) and not any(e.lit for e in grouped)
+    window.choose(None)
+    assert window.direct == []
+
+    window.switches["grouped"].setChecked(False)
+    _until(app, lambda: not any(e.grouped for e in window.edges) and window.edges)
+    assert len(window.edges) == len(window.shown[1])
+    window.switches["grouped"].setChecked(True)
+    _until(app, lambda: any(e.grouped for e in window.edges))
+
+
+def test_a_double_click_fits_the_innermost_area_there_and_outside_them_everything(
+    app, window
+):
+    from PySide6.QtTest import QTest
+
+    from demo.desktop.items import AreaItem
+
+    canvas = window.canvas
+    areas = [i for i in window.scene.items() if isinstance(i, AreaItem)]
+    inner = min(areas, key=lambda a: a.rect.width() * a.rect.height())
+    canvas.fit()
+    whole = canvas.scale_now()
+    corner = canvas.mapFromScene(inner.rect.topLeft()) + QPoint(3, 3)  # its title
+    QTest.mouseDClick(canvas.viewport(), Qt.MouseButton.LeftButton, pos=corner)
+    assert canvas.scale_now() > whole
+    centre = canvas.mapToScene(canvas.viewport().rect().center())
+    assert inner.rect.contains(centre)
+    canvas.centerOn(canvas.bounds.bottomRight())
+    outside = canvas.mapFromScene(canvas.bounds.bottomRight() + QPointF(5, 5))
+    QTest.mouseDClick(canvas.viewport(), Qt.MouseButton.LeftButton, pos=outside)
+    assert abs(canvas.scale_now() - whole) < 1e-6
+
+
+def test_the_view_is_drawn_plainly_while_it_moves_and_in_full_once_still(app, window):
+    from PySide6.QtGui import QPainter
+
+    from demo.desktop.widgets import SETTLE_MS
+
+    canvas = window.canvas
+    smooth = QPainter.RenderHint.Antialiasing
+    assert canvas.renderHints() & smooth
+    canvas.zoom(1.1)
+    assert not canvas.renderHints() & smooth
+    canvas.zoom(1 / 1.1)  # still moving: it waits again
+    end = time.monotonic() + SETTLE_MS / 1000 * 0.6
+    while time.monotonic() < end:
+        app.processEvents()
+    assert not canvas.renderHints() & smooth
+    _until(app, lambda: canvas.renderHints() & smooth, timeout=2)
+
+
+def test_a_dashed_arrow_is_drawn_solid_while_the_view_moves(app):
+    from PySide6.QtGui import QColor, QImage, QPainter
+
+    from demo.desktop.items import EdgeItem, Fonts
+
+    implements = {"kind": "implements", "from": "a", "to": "b"}
+    line = [(10, 20), (100, 20), (200, 20), (290, 20)]
+    edge = EdgeItem(implements, line, None, Fonts.default())
+
+    def gaps(smooth: bool) -> int:
+        image = QImage(300, 40, QImage.Format.Format_ARGB32)
+        image.fill(QColor("white"))
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, smooth)
+        edge.paint(painter, QStyleOptionGraphicsItem())
+        painter.end()
+        drawn = [image.pixelColor(x, 20).lightness() < 250 for x in range(40, 260)]
+        return sum(1 for a, b in zip(drawn, drawn[1:], strict=False) if a and not b)
+
+    assert gaps(smooth=True) > 3  # dashed, as "implements" is
+    assert gaps(smooth=False) == 0
+
+
+def test_a_click_on_a_class_opens_its_panel_at_any_zoom(app, window):
+    from PySide6.QtTest import QTest
+
+    canvas = window.canvas
+    for zoom in (canvas.fit, lambda: canvas._scaled(1.0)):  # its name over it, or not
+        window.choose(None)
+        zoom()
+        item = next(iter(window.items.values()))
+        canvas.centerOn(item)
+        at = canvas.mapFromScene(item.mapToScene(item.boundingRect().center()))
+        QTest.mouseClick(canvas.viewport(), Qt.MouseButton.LeftButton, pos=at)
+        assert window.chosen == item.cid
+        assert window.detail.isVisible() and window.detail_name.text() == item.name
+    window.choose(None)
 
 
 def test_search_marks_what_it_finds(window):

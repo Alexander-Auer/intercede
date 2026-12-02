@@ -30,6 +30,7 @@ class Settings:
     private: bool = False
     uses: bool = False
     exceptions: bool = True
+    grouped: bool = True  # arrows between two areas drawn as one
     hidden: set[str] = field(default_factory=set)  # areas switched off
 
 
@@ -198,6 +199,90 @@ class Edge:
     label_at: tuple[float, float] | None
 
 
+# -- areas inside areas, and arrows between them --------------------------------------
+
+
+@dataclass(frozen=True)
+class Frame:
+    """A frame drawn around an area's classes, inside the frame of the area it is part of.
+
+    A package that holds no classes of its own gets a frame only when it holds two
+    areas or more, so related areas are drawn together.
+    """
+
+    name: str  # the area, or the package, in full
+    title: str  # its name inside its parent's frame
+    parent: str | None
+
+
+def frames(model: Model, classes: Iterable[Class]) -> dict[str, Frame]:
+    """The frames to draw around ``classes``, parents before their children."""
+    package = model["package"]
+    own = {c["area"] for c in classes}
+    below: dict[str, set[str]] = {}  # a package -> the packages right under it
+    for area in own - {package}:
+        parts = short(model, area).split(".")
+        for i in range(1, len(parts)):
+            parent = f"{package}.{'.'.join(parts[:i])}"
+            below.setdefault(parent, set()).add(f"{parent}.{parts[i]}")
+    kept = own | {name for name, under in below.items() if len(under) > 1}
+
+    result: dict[str, Frame] = {}
+    for name in sorted(kept, key=lambda n: (n.count("."), n)):
+        parent = None
+        if name != package:
+            ancestors = short(model, name).split(".")[:-1]
+            for i in range(len(ancestors), 0, -1):
+                candidate = f"{package}.{'.'.join(ancestors[:i])}"
+                if candidate in kept:
+                    parent = candidate
+                    break
+        title = name[len(parent) + 1 :] if parent else short(model, name)
+        result[name] = Frame(name, title, parent)
+    return result
+
+
+def _inside(area: str, other: str) -> bool:
+    return area.startswith(other + ".")
+
+
+def group_arrows(
+    classes: Sequence[Class], relations: Sequence[Relation]
+) -> list[Relation]:
+    """The arrows to draw: those between two areas as one per pair of areas and kind.
+
+    Arrows of the same kind from one area to another are drawn as one, between the
+    two areas' frames and labelled with how many it stands for; the ones it stands
+    for are its ``grouped``. An arrow within an area, between an area and one inside
+    it, or alone of its kind between two areas is drawn as it is.
+    """
+    area = {c["id"]: c["area"] for c in classes}
+    pairs: dict[tuple[str, str, str], list[Relation]] = {}
+    for r in relations:
+        a, b = area[r["from"]], area[r["to"]]
+        if a != b and not _inside(a, b) and not _inside(b, a):
+            pairs.setdefault((a, b, r["kind"]), []).append(r)
+    drawn: list[Relation] = []
+    done: set[tuple[str, str, str]] = set()
+    for r in relations:
+        key = (area[r["from"]], area[r["to"]], r["kind"])
+        same = pairs.get(key, [r])
+        if len(same) == 1:
+            drawn.append(r)
+        elif key not in done:
+            done.add(key)
+            drawn.append(
+                {
+                    "kind": r["kind"],
+                    "from": r["from"],
+                    "to": r["to"],
+                    "label": f"×{len(same)}",
+                    "grouped": tuple(same),
+                }
+            )
+    return drawn
+
+
 @dataclass(frozen=True)
 class Layout:
     """Where everything goes; computed by Graphviz, drawn by the window."""
@@ -218,13 +303,15 @@ def dot_text(
 ) -> str:
     """The Graphviz input: each area a cluster, each class a box of the size it is drawn.
 
-    Graphviz only keeps room for the areas' titles and the arrows' labels; the window
-    writes them, so their sizes are the window's (an empty label of that size).
+    An area inside another (``a.b`` in ``a``) is drawn inside its frame, as ``frames``
+    says. Graphviz only keeps room for the areas' titles and the arrows' labels; the
+    window writes them, so their sizes are the window's (an empty label of that size).
+    An arrow from ``group_arrows`` that stands for several is drawn from frame to frame.
 
     Args:
         model: The diagram's model.
         classes: The classes drawn.
-        relations: The arrows drawn.
+        relations: The arrows drawn, maybe grouped by ``group_arrows``.
         sizes: Each class's box, in points, as the window will draw it.
         texts: The size of each title and label, by its text, in points.
 
@@ -243,24 +330,42 @@ def dot_text(
 
     out = [
         "digraph classes {",
-        "  graph [rankdir=TB, nodesep=0.35, ranksep=0.55, pad=0.2, labeljust=l];",
+        "  graph [rankdir=TB, nodesep=0.35, ranksep=0.55, pad=0.2, labeljust=l, "
+        "compound=true];",
         '  node [shape=box, fixedsize=true, label=""];',
         "  edge [dir=none, fontsize=10];",
     ]
-    for number, (area, inside) in enumerate(_by_area(classes).items()):
-        out.append(f"  subgraph cluster_{number} {{")
-        out.append(f"    graph [label={room(short(model, area))}, id={_quote(area)}];")
-        for c in inside:
+    shown = frames(model, classes)
+    cluster = {name: f"cluster_{number}" for number, name in enumerate(shown)}
+    inside = _by_area(classes)
+
+    def write(name: str, indent: str) -> None:
+        out.append(f"{indent}subgraph {cluster[name]} {{")
+        out.append(
+            f"{indent}  graph [label={room(shown[name].title)}, id={_quote(name)}];"
+        )
+        for c in inside.get(name, []):
             w, h = sizes[c["id"]]
             out.append(
-                f"    {c['id']} [width={w / POINTS_PER_INCH:.3f}, "
+                f"{indent}  {c['id']} [width={w / POINTS_PER_INCH:.3f}, "
                 f"height={h / POINTS_PER_INCH:.3f}];"
             )
-        out.append("  }")
+        for child in (f for f in shown.values() if f.parent == name):
+            write(child.name, indent + "  ")
+        out.append(f"{indent}}}")
+
+    for top in (f for f in shown.values() if f.parent is None):
+        write(top.name, "  ")
+    area = {c["id"]: c["area"] for c in classes}
     for r in relations:
         a, b = _ends(r)
-        label = f" [label={room(r['label'])}]" if r.get("label") else ""
-        out.append(f"  {a} -> {b}{label};")
+        attributes = []
+        if r.get("label"):
+            attributes.append(f"label={room(r['label'])}")
+        if r.get("grouped"):  # from frame to frame
+            attributes.append(f"ltail={cluster[area[a]]}, lhead={cluster[area[b]]}")
+        listed = f" [{', '.join(attributes)}]" if attributes else ""
+        out.append(f"  {a} -> {b}{listed};")
     out.append("}")
     return "\n".join(out)
 
@@ -320,6 +425,37 @@ def parse_layout(output: str, relations: Sequence[Relation]) -> Layout:
             label_at = point(*(float(v) for v in edge["lp"].split(",")))
         edges.append(Edge(relation, points, label_at))
     return Layout(width, height, nodes, edges, areas)
+
+
+def direct_edge(relation: Relation, boxes: Mapping[str, Box]) -> Edge:
+    """An arrow drawn straight between two boxes, without a layout: one of a group.
+
+    It leaves the general end (as ``Edge`` does) from the side facing the other box,
+    or, for two boxes side by side, from the top of both, curving over them.
+    """
+    a, b = _ends(relation)
+    one, two = boxes[a], boxes[b]
+    x1, x2 = one.x + one.w / 2, two.x + two.w / 2
+    if one.y + one.h <= two.y:  # one above two
+        y1, y2 = one.y + one.h, two.y
+    elif two.y + two.h <= one.y:  # one below two
+        y1, y2 = one.y, two.y + two.h
+    else:  # side by side: up and over
+        y1, y2 = one.y, two.y
+        lift = min(y1, y2) - max(40.0, abs(x2 - x1) / 4)
+        points = ((x1, y1), (x1, lift), (x2, lift), (x2, y2))
+        return Edge(
+            relation, points, _halfway(points) if relation.get("label") else None
+        )
+    bend = (y2 - y1) / 2
+    points = ((x1, y1), (x1, y1 + bend), (x2, y2 - bend), (x2, y2))
+    return Edge(relation, points, _halfway(points) if relation.get("label") else None)
+
+
+def _halfway(points: Sequence[tuple[float, float]]) -> tuple[float, float]:
+    """The middle of a cubic Bézier curve."""
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = points
+    return (x0 + 3 * x1 + 3 * x2 + x3) / 8, (y0 + 3 * y1 + 3 * y2 + y3) / 8
 
 
 # -- a traced call ----------------------------------------------------------------------------
