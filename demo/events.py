@@ -53,9 +53,9 @@ class Redactor:
             # A secret base64-encoded inside something itself encoded (a file in
             # a script a VM is given) shows in none of its registered forms.
             value = _BASE64_RUN.sub(
-                lambda run: REDACTED
-                if self._hidden_in(run.group(), 1)
-                else run.group(),
+                lambda run: (
+                    REDACTED if self._hidden_in(run.group(), 1) else run.group()
+                ),
                 value,
             )
             if self._home and self._home != "/":

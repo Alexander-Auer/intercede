@@ -122,8 +122,10 @@ def test_the_buttons_do_what_they_say_when_clicked(app, window):
     row.only.click()
     _until(
         app,
-        lambda: "arrows" in window.canvas.status.text()
-        or "Nothing" in window.canvas.status.text(),
+        lambda: (
+            "arrows" in window.canvas.status.text()
+            or "Nothing" in window.canvas.status.text()
+        ),
     )
     assert window.settings.hidden == {a["name"] for a in window.model["areas"]} - {area}
     window.set_all(True)

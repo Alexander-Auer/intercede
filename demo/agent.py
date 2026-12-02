@@ -62,9 +62,11 @@ async def serve(stack: str, column: str) -> None:
     tracer = Tracer(bus)
     asking: list[int] = [0]  # the request being served, for the steps it causes
     bus.tap(
-        lambda e: _write({"id": asking[0], "step": e["step"]})
-        if e["type"] == "op.step"
-        else None
+        lambda e: (
+            _write({"id": asking[0], "step": e["step"]})
+            if e["type"] == "op.step"
+            else None
+        )
     )
 
     config = build.client_config(stack)

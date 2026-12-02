@@ -217,10 +217,12 @@ class Scenarios:
             raise RuntimeError("submitting failed; see the board")
         keys = [h.key for h in (*quick.handles.values(), *slow.handles.values())]
         await self._wait(
-            lambda: all(self._status(h.key) in FINISHED for h in quick.handles.values())
-            and any(
-                self._status(h.key) == JobStatus.RUNNING.value
-                for h in slow.handles.values()
+            lambda: (
+                all(self._status(h.key) in FINISHED for h in quick.handles.values())
+                and any(
+                    self._status(h.key) == JobStatus.RUNNING.value
+                    for h in slow.handles.values()
+                )
             )
         )
         self._step(

@@ -168,8 +168,8 @@ class TestSubmit:
         self, cloud: CloudBackend, one: FakeOne
     ):
         # The VMs start side by side, so the copy is told by its own variable.
-        one.refuse = (
-            lambda n, extra: "quota exceeded" if "COPY=1" in _script(extra) else None
+        one.refuse = lambda n, extra: (
+            "quota exceeded" if "COPY=1" in _script(extra) else None
         )
         submission = await cloud.submit(
             SPEC, [CopyVars(environment={"COPY": str(i)}) for i in range(3)]
