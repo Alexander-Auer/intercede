@@ -29,6 +29,12 @@ A column whose stack is not running says so, shows that command and has a button
 app checks every 5 s and rebuilds a column when its stack comes back, with the credentials the
 stack minted at its start.
 
+On the job board, the **Backends** bar chooses which columns are shown, and those are the ones
+**Submit** sends to: click a backend to show or hide it, *only* to show just that one, *Online* for
+every backend whose stack runs, *All* for every one. A hidden column's jobs leave the selection, so
+Kill, Purge and the other actions act only on what is shown. The bar shows each backend's job
+count, and the choice is kept in the browser across reloads.
+
 A backend added to interCEde, with its stack, appears on the board, in the dry run and in every
 scene without a change to the demo: nothing in the demo names a backend
 (`demo/tests/test_generic.py` checks that).

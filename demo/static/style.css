@@ -163,10 +163,31 @@ button:focus-visible, input:focus-visible { outline: 3px solid var(--focus); out
 .payloads button { border: 2px solid var(--line); background: var(--panel); border-radius: 10px; padding: 6px 12px; cursor: pointer; }
 .payloads button.active { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 .copies input { width: 80px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); }
-.targets label { display: inline-flex; gap: 6px; align-items: center; margin-right: 14px; cursor: pointer; }
-.targets input { width: 20px; height: 20px; }
 
-.columns { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(280px, 1fr); gap: 16px; }
+/* The backends shown on the board, and submitted to: one toggle per backend. */
+.backend-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; padding: 10px 14px; }
+.backends { display: flex; gap: 8px; flex-wrap: wrap; flex: 1; }
+.bar-end { display: flex; gap: 8px; align-items: center; margin-left: auto; }
+.backend {
+  display: inline-flex; align-items: center; border: 2px solid var(--line); border-radius: 999px;
+  background: var(--panel); color: var(--ink-2); overflow: hidden;
+}
+.backend.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--ink); }
+.backend button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.backend .toggle { display: inline-flex; align-items: center; gap: 8px; padding: 5px 4px 5px 12px; font-size: 17px; }
+.backend.on .toggle { font-weight: 600; }
+.backend .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--st-unknown); flex: none; }
+.backend.online .dot { background: var(--st-done); }
+.backend .jobs { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--panel-2); font-size: 13px; font-weight: 600; text-align: center; }
+.backend .only { padding: 5px 12px 5px 8px; font-size: 13px; color: var(--ink-2); border-left: 1px solid var(--line); align-self: stretch; }
+.backend .only:hover, .backend .only:focus-visible { color: var(--accent); text-decoration: underline; }
+
+/* Shown columns share the width, and wrap rather than scroll out of sight. */
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.columns[data-empty]:not([data-empty=""])::before {
+  content: attr(data-empty); grid-column: 1 / -1; padding: 40px; text-align: center;
+  color: var(--ink-2); font-size: 20px; border: 2px dashed var(--line); border-radius: 12px;
+}
 .column { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; min-height: 260px; display: flex; flex-direction: column; gap: 10px; }
 .column.offline { background: var(--panel-2); }
 .column h2 { margin: 0; font-size: 24px; display: flex; gap: 10px; align-items: center; }

@@ -3,7 +3,10 @@
 const selection = new Set();
 let payload = "quick";
 let copies = 3;
-const targets = new Set(["fake"]);
+// The backends chosen in the bar: shown on the board and submitted to. null is
+// every one, also one added later; kept across reloads, in this browser only.
+const SHOWN_KEY = "intercede-demo.board.shown";
+let shown = loadShown();
 let follow = null; // {key, timer}: diagnostics re-read while a job runs
 const seen = new Map(); // key -> last drawn status, to animate changes
 let viewer = null; // {title, text}
@@ -13,7 +16,7 @@ export default {
   caption: "The same consumer code, unchanged, submits to and polls every backend.",
 
   sources(store) {
-    return [...new Set(visibleColumns(store).filter((c) => c.state === "online").map((c) => c.source))];
+    return [...new Set(shownColumns(store).filter((c) => c.state === "online").map((c) => c.source))];
   },
 
   mount(el, ctx) {
@@ -31,10 +34,18 @@ export default {
           <div class="muted" id="payload-blurb" style="font-size: 17px"></div>
           <div class="row">
             <label class="copies">Copies <input id="copies" type="number" min="1" max="50"></label>
-            <span class="targets" id="targets"></span>
           </div>
           <div class="row"><button class="primary" id="submit">Submit</button><span class="muted" id="submit-note"></span></div>
         </div>
+      </div>
+      <div class="backend-bar panel" id="backend-bar">
+        <strong>Backends</strong>
+        <span class="backends" id="backends"></span>
+        <span class="bar-end">
+          <span class="muted" id="hidden-note"></span>
+          <button class="ghost" data-show="online" title="Show every backend whose stack is running">Online</button>
+          <button class="ghost" data-show="all" title="Show every backend, running or not">All</button>
+        </span>
       </div>
       <div class="actions panel" id="actions">
         <span class="count" id="selected-count"></span>
@@ -54,13 +65,24 @@ export default {
       const name = e.target.closest("[data-payload]")?.dataset.payload;
       if (name) { payload = name; drawForm(el, ctx); }
     });
-    el.querySelector("#targets").addEventListener("change", (e) => {
-      const id = e.target.dataset.column;
-      if (e.target.checked) targets.add(id); else targets.delete(id);
+    el.querySelector("#backend-bar").addEventListener("click", (e) => {
+      const columns = visibleColumns(ctx.store);
+      const only = e.target.closest("[data-only]")?.dataset.only;
+      const toggle = e.target.closest("[data-toggle]")?.dataset.toggle;
+      const show = e.target.closest("[data-show]")?.dataset.show;
+      if (only) shown = new Set([only]);
+      else if (toggle) {
+        if (shown === null) shown = new Set(columns.map((c) => c.id));
+        if (shown.has(toggle)) shown.delete(toggle); else shown.add(toggle);
+      } else if (show === "all") shown = null;
+      else if (show === "online") shown = new Set(columns.filter((c) => c.state === "online").map((c) => c.id));
+      else return;
+      saveShown();
+      this.update(ctx);
     });
     el.querySelector("#submit").addEventListener("click", async () => {
-      const chosen = visibleColumns(ctx.store).filter((c) => targets.has(c.id) && c.state === "online").map((c) => c.id);
-      if (!chosen.length) return ctx.toast("Choose at least one online backend.", "warning");
+      const chosen = submitTo(ctx.store).map((c) => c.id);
+      if (!chosen.length) return ctx.toast("Show at least one online backend: the bar above the board chooses them.", "warning");
       await ctx.api("/api/submit", { columns: chosen, payload, copies }).catch((err) => ctx.toast(err.message));
     });
     el.querySelector("#columns").addEventListener("click", (e) => {
@@ -108,21 +130,61 @@ export default {
   update(ctx) {
     const el = document.getElementById("stage");
     if (!el.querySelector("#columns")) return;
-    drawTargets(el, ctx);
+    drawBar(el, ctx);
     drawColumns(el, ctx);
     drawOutcomes(el, ctx);
-    const selectable = [...selection].filter((key) => ctx.store.jobs.some((j) => j.key === key));
+    // A hidden column's jobs leave the selection: an action acts only on what is shown.
+    const showing = new Set(shownColumns(ctx.store).map((c) => c.id));
+    for (const key of selection) {
+      const job = ctx.store.jobs.find((j) => j.key === key);
+      if (!job || !showing.has(job.column)) selection.delete(key);
+    }
+    const selectable = [...selection];
     el.querySelector("#selected-count").textContent = selectable.length
       ? `${selectable.length} selected`
       : "Click tiles to select (shift for more, double-click a column for all)";
     for (const button of el.querySelectorAll("#actions [data-op]")) button.disabled = !selectable.length || ctx.store.replaying;
     el.querySelector("#submit").disabled = ctx.store.replaying;
+    const to = submitTo(ctx.store).map((c) => c.title);
+    const online = visibleColumns(ctx.store).filter((c) => c.state === "online").length;
+    el.querySelector("#submit-note").textContent = !to.length
+      ? "no online backend shown"
+      : to.length === online && online > 1
+        ? `to every online backend (${online})`
+        : `to ${to.join(", ")}`;
   },
 };
 
 function visibleColumns(store) {
   if (store.mode === "fake") return store.columns.filter((c) => c.source === "FAKE");
   return store.columns;
+}
+
+function shownColumns(store) {
+  const columns = visibleColumns(store);
+  return shown === null ? columns : columns.filter((c) => shown.has(c.id));
+}
+
+function submitTo(store) {
+  return shownColumns(store).filter((c) => c.state === "online");
+}
+
+function loadShown() {
+  try {
+    const saved = localStorage.getItem(SHOWN_KEY);
+    return saved ? new Set(JSON.parse(saved)) : null;
+  } catch {
+    return null; // no storage here (a private window): every backend, as at first
+  }
+}
+
+function saveShown() {
+  try {
+    if (shown === null) localStorage.removeItem(SHOWN_KEY);
+    else localStorage.setItem(SHOWN_KEY, JSON.stringify([...shown]));
+  } catch {
+    // kept for this page only
+  }
 }
 
 function drawForm(el, ctx) {
@@ -133,19 +195,32 @@ function drawForm(el, ctx) {
   el.querySelector("#payload-blurb").textContent = chosen?.blurb ?? "";
 }
 
-function drawTargets(el, ctx) {
-  const html = visibleColumns(ctx.store)
-    .map((c) => `<label title="${ctx.escape(c.reason)}"><input type="checkbox" data-column="${c.id}" ${targets.has(c.id) ? "checked" : ""} ${c.state === "online" ? "" : "disabled"}>${ctx.escape(c.title)}</label>`)
+function drawBar(el, ctx) {
+  const columns = visibleColumns(ctx.store);
+  const html = columns
+    .map((c) => {
+      const on = shown === null || shown.has(c.id);
+      const jobs = ctx.store.jobs.filter((j) => j.column === c.id && !j.purged).length;
+      const state = c.state === "online" ? "running" : "not running";
+      const tip = `${c.title}: ${state}${jobs ? `, ${jobs} job${jobs === 1 ? "" : "s"}` : ""}. Click to ${on ? "hide" : "show"} it.`;
+      return `<span class="backend ${c.state === "online" ? "online" : ""} ${on ? "on" : ""}">`
+        + `<button class="toggle" data-toggle="${c.id}" aria-pressed="${on}" title="${ctx.escape(tip)}">`
+        + `<span class="dot"></span>${ctx.escape(c.title)}${jobs ? `<span class="jobs">${jobs}</span>` : ""}</button>`
+        + `<button class="only" data-only="${c.id}" title="Show only ${ctx.escape(c.title)}">only</button></span>`;
+    })
     .join("");
-  const box = el.querySelector("#targets");
+  const box = el.querySelector("#backends");
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
+  const hidden = columns.length - shownColumns(ctx.store).length;
+  el.querySelector("#hidden-note").textContent = hidden ? `${hidden} hidden` : "";
 }
 
 const OPS = ["Submitter", "StatusReporter", "OutputRetriever", "Killable", "Purgeable", "Diagnosable"];
 
 function drawColumns(el, ctx) {
   const container = el.querySelector("#columns");
-  const columns = visibleColumns(ctx.store);
+  const columns = shownColumns(ctx.store);
+  container.dataset.empty = columns.length ? "" : "Every backend is hidden: show one in the bar above.";
   for (const column of columns) {
     let card = container.querySelector(`.column[data-column="${column.id}"]`);
     if (!card) {
@@ -167,6 +242,11 @@ function drawColumns(el, ctx) {
   }
   for (const card of container.querySelectorAll(".column[data-column]")) {
     if (!columns.some((c) => c.id === card.dataset.column)) card.remove();
+  }
+  // In the bar's order, whatever order they were shown in.
+  const order = columns.map((c) => c.id).join(" ");
+  if ([...container.children].map((card) => card.dataset.column).join(" ") !== order) {
+    for (const column of columns) container.append(container.querySelector(`.column[data-column="${column.id}"]`));
   }
 }
 
