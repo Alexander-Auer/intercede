@@ -62,8 +62,8 @@ class JobSubmitter:
                             for i in group
                         ],
                         inputs=inputs,
-                        stdout=spec.stdout or SubmitPlan.stdout,
-                        stderr=spec.stderr or SubmitPlan.stderr,
+                        stdout=spec.stdout,
+                        stderr=spec.stderr,
                         outputs=outputs,
                         output_remaps=remaps,
                         cpus=spec.resources.cpus,
