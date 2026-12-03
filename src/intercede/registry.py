@@ -44,10 +44,20 @@ __all__ = ["available", "get_backend"]
 # backend: it is built from one transport and one scheduler, so combinations
 # never need classes of their own.
 _BACKENDS: dict[str, str] = {
+    "arc": "intercede._backends.monolith.arc:ARCBackend",
+    "batch": "intercede._backends.batch.backend:BatchBackend",
+    "cloud": "intercede._backends.cloud:CloudBackend",
     "fake": "intercede._backends.fake:FakeBackend",  # internal, for the test suites
+    "htcondor-ce": "intercede._backends.monolith.htcondorce:HTCondorCEBackend",
 }
-_TRANSPORTS: dict[str, str] = {}
-_SCHEDULERS: dict[str, str] = {}
+_TRANSPORTS: dict[str, str] = {
+    "local": "intercede._backends.batch.transport.local:LocalTransport",
+    "ssh": "intercede._backends.batch.transport.ssh:SSHTransport",
+}
+_SCHEDULERS: dict[str, str] = {
+    "slurm": "intercede._backends.batch.scheduler.slurm:Slurm",
+    "htcondor": "intercede._backends.batch.scheduler.htcondor:HTCondor",
+}
 
 _GROUPS: dict[str, dict[str, str]] = {
     "backend": _BACKENDS,

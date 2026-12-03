@@ -8,6 +8,9 @@ source = "vcs"
 [tool.hatch.build.targets.wheel]
 packages = ["src/intercede"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["demo"] # the presentation app; see demo/README.md
+
 [project]
 name = "intercede"
 description = "Unified interfaces to Computing Elements and batch systems for DIRAC / DiracX"
@@ -18,6 +21,8 @@ keywords = []
 license = { text = "GPL-3.0-only" }
 dynamic = ["version"]
 dependencies = [
+  "asyncssh>=2.24",
+  "httpx>=0.28",
   "pydantic>=2"
 ]
 classifiers = [
@@ -53,12 +58,15 @@ markers = [
   "backend_only: restrict a test to the named backend fixture(s)",
   "xfail_backend: strict xfail a test on the named backend fixture(s)",
   # integration suite (selected per stack in tests/integration/stacks.yml)
+  "contract: the shared integration suite, run on every stack whatever its markers",
   "remote: drives a remote CE backend (grid gateway: ARC, HTCondor-CE)",
   "scheduler: drives a Transport x Scheduler composition (BatchBackend)",
   "arc: requires an ARC CE",
   "htcondor: requires an HTCondor schedd or HTCondor-CE",
   "slurm: requires a Slurm cluster",
   "ssh: requires an sshd-reachable batch host",
+  "cloud: drives a cloud backend (one VM per job)",
+  "opennebula: requires an OpenNebula front end",
   "destructive_fetch: asserts one-shot/destructive output-retrieval semantics",
 ]
 
@@ -153,6 +161,13 @@ py313 = { features = ["testing", "py313"] }
 py314 = { features = ["testing", "py314"] }
 docs = { features = ["docs"], solve-group = "default" }
 gha-lint = { features = ["gha-lint"], no-default-feature = true }
+# The presentation app in demo/; not part of the package (see demo/README.md).
+demo = { features = ["testing", "py313", "demo"] }
+
+[tool.pixi.feature.testing.dependencies]
+# The HTCondor tools (condor_submit, condor_q, ...) the htcondor-ce backend runs;
+# the integration suite drives the backend against a real CE with them.
+htcondor-utils = "*"
 
 [tool.pixi.feature.testing.pypi-dependencies]
 intercede = { path = ".", editable = true }
@@ -183,6 +198,14 @@ mkdocstrings = { version = "*", extras = ["python"] }
 griffe-pydantic = "*"
 [tool.pixi.feature.docs.tasks]
 docs = { cmd = "mkdocs build --strict", description = "Build the documentation" }
+
+[tool.pixi.feature.demo.dependencies]
+fastapi = "*"
+uvicorn = "*"
+
+[tool.pixi.feature.demo.tasks]
+demo = { cmd = "python -m demo", description = "Start the presentation app (demo/README.md)" }
+demo-test = { cmd = "python -m pytest demo/tests", description = "Run the presentation app's own tests" }
 
 
 [tool.pixi.tasks]

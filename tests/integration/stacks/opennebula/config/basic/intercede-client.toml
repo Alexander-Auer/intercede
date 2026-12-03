@@ -1,0 +1,21 @@
+# Client half of the `basic` configuration. See docs/dev/reference/integration-stacks.md
+
+[stack]
+id = "opennebula"
+
+[backend]
+kind = "cloud"
+endpoint = "http://127.0.0.1:2633/RPC2"
+driver = "opennebula"
+vm_image = "name:alma9"
+vm_flavor = "name:small"   # on OpenNebula, a VM template
+vm_networks = ["name:public"]
+
+[credentials]
+type = "api-key"
+path = "credentials/opennebula/"
+
+[refusals]
+containers = true  # nothing in the VM runs container images for it
+url_inputs = true  # a VM fetches nothing it is not given
+url_outputs = true # nor uploads anything: the payload moves its own output

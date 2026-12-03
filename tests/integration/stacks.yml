@@ -15,8 +15,31 @@ stacks:
     configs: [basic]
     markers: "scheduler and slurm"
 
+  - id: ssh-htcondor
+    compose: htcondor
+    configs: [basic]
+    versions: [lts, latest]
+    markers: "scheduler and htcondor"
+
+  - id: ssh-jump-htcondor
+    compose: htcondor
+    configs: [basic]
+    markers: "scheduler and htcondor" # one version: the jump host is the transport's, not the pool's
+
+  - id: local-htcondor
+    compose: htcondor
+    configs: [basic]
+    versions: [lts, latest]
+    markers: "scheduler and htcondor and not ssh" # ssh tests already run in ssh-htcondor
+    exec_in_container: true
+
   - id: local-slurm
     compose: slurm
     configs: [basic]
     markers: "scheduler and slurm and not ssh" # ssh tests already run in ssh-slurm
     exec_in_container: true
+
+  - id: opennebula
+    configs: [basic]
+    versions: [lts, latest]
+    markers: "cloud and opennebula"

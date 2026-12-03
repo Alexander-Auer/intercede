@@ -1,0 +1,5 @@
+#!/bin/sh
+# A guest's `poweroff`, played: ask vm-runner.py to power this VM off, which also stops
+# everything the VM runs, this script included. Like the real one, it does not return.
+touch "$VM_RUNNER_HOME/poweroff"
+exec sleep infinity

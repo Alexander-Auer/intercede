@@ -1,0 +1,18 @@
+# The desktop app (demo/desktop/README.md): its own environment, so it
+# runs whichever branch the checkout is on. `python -m demo.desktop.install` installs it.
+[workspace]
+name = "intercede-classes"
+channels = ["conda-forge"]
+platforms = ["linux-64"]
+# the same release-age cooldown as the repository's own environments
+exclude-newer = "7d"
+
+[dependencies]
+python = "3.13.*"
+pyside6 = ">=6.8"
+# the Presentation and Docs pages: a web view, and the docs' Markdown with coloured code
+qt6-webengine = "*"
+markdown = ">=3.6"
+pygments = "*"
+graphviz = ">=12"
+pytest = "*"

@@ -127,20 +127,14 @@ class TestRefused:
         with pytest.raises(ConfigurationError, match="must be a CredentialProvider"):
             registry.get_backend(LOCAL_SLURM, credentials)
 
-    @pytest.mark.parametrize(
-        "config",
-        [{"kind": "arc", "endpoint": "https://arc.example.org:443"}, CLOUD],
-        ids=["arc", "cloud"],
-    )
-    def test_valid_but_not_shipped_yet(self, config: dict[str, Any]):
-        with pytest.raises(
-            RegistryError, match=f"backend '{config['kind']}' is not available"
-        ):
-            registry.get_backend(config, CREDENTIALS)
+    def test_valid_but_not_shipped_yet(self):
+        with pytest.raises(RegistryError, match="no cloud driver 'openstack'"):
+            registry.get_backend(CLOUD, CREDENTIALS)
 
     def test_composed_part_not_shipped_yet(self):
-        with pytest.raises(RegistryError, match="transport 'ssh' is not available"):
-            registry.get_backend(SSH_SLURM, CREDENTIALS)
+        config = {**SSH_SLURM, "scheduler": "direct"}
+        with pytest.raises(RegistryError, match="scheduler 'direct' is not available"):
+            registry.get_backend(config, CREDENTIALS)
 
     def test_an_entry_that_cannot_be_imported(
         self, composed: None, monkeypatch: pytest.MonkeyPatch
@@ -175,7 +169,11 @@ class TestRefused:
 
 class TestAvailable:
     def test_shipped_today(self):
-        assert registry.available() == {"backend": (), "transport": (), "scheduler": ()}
+        assert registry.available() == {
+            "backend": ("arc", "batch", "cloud", "htcondor-ce"),
+            "transport": ("local", "ssh"),
+            "scheduler": ("htcondor", "slurm"),
+        }
 
     def test_lists_only_what_a_configuration_can_ask_for(
         self, composed: None, monkeypatch: pytest.MonkeyPatch

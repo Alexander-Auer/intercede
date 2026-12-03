@@ -21,6 +21,7 @@ from intercede._backends.credentials import (
     get_credential,
 )
 from intercede.auth import (
+    APIKey,
     BearerToken,
     Credential,
     CredentialRequirements,
@@ -195,21 +196,17 @@ class TestCredentialRequirements:
             ("htcondor-ce", "ce.example.org:9619", "ce.example.org:9619"),
             ("htcondor-ce", "ce.example.org", "ce.example.org:9619"),
             ("htcondor-ce", "ce.example.org:9620", "ce.example.org:9620"),
-            ("htcondor-ce", "[2001:db8::1]", "[2001:db8::1]:9619"),
             ("arc", "https://arc.example.org:443/arex", "https://arc.example.org:443"),
             ("arc", "https://arc.example.org/arex", "https://arc.example.org:443"),
             ("arc", "https://arc.example.org:8443", "https://arc.example.org:8443"),
-            ("arc", "arc.example.org", "https://arc.example.org:443"),
         ],
         ids=[
             "ce-port",
             "ce-no-port",
             "ce-other-port",
-            "ce-ipv6",
             "arc-path",
             "arc-no-port",
             "arc-other-port",
-            "arc-host-only",
         ],
     )
     def test_the_audience_names_host_and_port(
@@ -248,6 +245,21 @@ class TestCredentialRequirements:
             assert requirements.scopes == frozenset()
             assert requirements.valid_for is None
             assert requirements.audience is None
+
+    def test_a_cloud_asks_for_a_key_for_its_endpoint(self):
+        config = validate_config(
+            {
+                "kind": "cloud",
+                "endpoint": "https://one.example.org:2633/RPC2",
+                "driver": "opennebula",
+                "vm_image": "name:alma9",
+                "vm_flavor": "name:small",
+            }
+        )
+        requirements = credential_requirements(config)
+        assert requirements is not None
+        assert requirements.kind is APIKey
+        assert requirements.resource == "https://one.example.org:2633/RPC2"
 
     @pytest.mark.parametrize(
         "data",

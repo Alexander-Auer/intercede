@@ -1,0 +1,406 @@
+{
+ "fetched_at": "2026-12-02T10:10:15+00:00",
+ "workflow": "integration.yml",
+ "axes": [
+  "arc-slurm / basic / latest",
+  "htcondor / basic / lts",
+  "htcondor / basic / latest",
+  "ssh-slurm / basic / latest",
+  "ssh-htcondor / basic / lts",
+  "ssh-htcondor / basic / latest",
+  "ssh-jump-htcondor / basic / latest",
+  "local-htcondor / basic / lts",
+  "local-htcondor / basic / latest",
+  "local-slurm / basic / latest",
+  "opennebula / basic / lts",
+  "opennebula / basic / latest"
+ ],
+ "not_ready": [],
+ "repositories": {
+  "DIRACGrid/intercede": [
+   {
+    "id": 46695389404,
+    "number": 79,
+    "branch": "stack/htcondor-4-kill-purge",
+    "event": "pull_request",
+    "created": "2026-12-01T16:47:12Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46695389404",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 46695389265,
+    "number": 78,
+    "branch": "stack/htcondor-6-contract-suite",
+    "event": "pull_request",
+    "created": "2026-12-01T16:47:12Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46695389265",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 46695387126,
+    "number": 77,
+    "branch": "stack/htcondor-5-output",
+    "event": "pull_request",
+    "created": "2026-12-01T16:47:12Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46695387126",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 46695385935,
+    "number": 75,
+    "branch": "stack/htcondor-2-integration-stack",
+    "event": "pull_request",
+    "created": "2026-12-01T16:47:11Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46695385935",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 46695385452,
+    "number": 76,
+    "branch": "stack/htcondor-3-submit-status",
+    "event": "pull_request",
+    "created": "2026-12-01T16:47:11Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46695385452",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / lts": "success",
+     "htcondor / basic / latest": "success"
+    }
+   },
+   {
+    "id": 46685429429,
+    "number": 74,
+    "branch": "stack/credential-models",
+    "event": "pull_request",
+    "created": "2026-12-01T15:57:56Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46685429429",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "${{ matrix.stack }} / ${{ matrix.config }} / ${{ matrix.version }}": "skipped"
+    }
+   },
+   {
+    "id": 46675999882,
+    "number": 73,
+    "branch": "stack/credential-models",
+    "event": "pull_request",
+    "created": "2026-12-01T15:10:53Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46675999882",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "${{ matrix.stack }} / ${{ matrix.config }} / ${{ matrix.version }}": "skipped"
+    }
+   },
+   {
+    "id": 46664154323,
+    "number": 72,
+    "branch": "stack/credential-models",
+    "event": "pull_request",
+    "created": "2026-12-01T14:09:21Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46664154323",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "${{ matrix.stack }} / ${{ matrix.config }} / ${{ matrix.version }}": "skipped"
+    }
+   },
+   {
+    "id": 46010562017,
+    "number": 71,
+    "branch": "pixi-exclude-newer-exemptions",
+    "event": "pull_request",
+    "created": "2026-11-27T13:50:22Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/46010562017",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "${{ matrix.stack }} / ${{ matrix.config }} / ${{ matrix.version }}": "skipped"
+    }
+   },
+   {
+    "id": 45636606128,
+    "number": 70,
+    "branch": "stack/htcondor-5-output",
+    "event": "pull_request",
+    "created": "2026-11-25T14:40:24Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/45636606128",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 45636602572,
+    "number": 69,
+    "branch": "stack/htcondor-3-submit-status",
+    "event": "pull_request",
+    "created": "2026-11-25T14:40:23Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/45636602572",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / lts": "success",
+     "htcondor / basic / latest": "success"
+    }
+   },
+   {
+    "id": 45636602216,
+    "number": 68,
+    "branch": "stack/htcondor-6-contract-suite",
+    "event": "pull_request",
+    "created": "2026-11-25T14:40:22Z",
+    "url": "https://github.com/DIRACGrid/intercede/actions/runs/45636602216",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   }
+  ],
+  "Alexander-Auer/intercede": [
+   {
+    "id": 46857186783,
+    "number": 20,
+    "branch": "demo/presentation",
+    "event": "pull_request",
+    "created": "2026-12-02T10:03:03Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/46857186783",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / lts": "success",
+     "ssh-htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "local-htcondor / basic / lts": "success",
+     "local-htcondor / basic / latest": "success",
+     "ssh-htcondor / basic / lts": "success",
+     "ssh-jump-htcondor / basic / latest": "success",
+     "htcondor / basic / latest": "success",
+     "opennebula / basic / latest": "success",
+     "arc-slurm / basic / latest": "success",
+     "local-slurm / basic / latest": "success",
+     "opennebula / basic / lts": "success"
+    }
+   },
+   {
+    "id": 46855693434,
+    "number": 19,
+    "branch": "demo/presentation",
+    "event": "pull_request",
+    "created": "2026-12-02T09:54:14Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/46855693434",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / lts": "success",
+     "htcondor / basic / latest": "success",
+     "ssh-htcondor / basic / lts": "success",
+     "opennebula / basic / lts": "success",
+     "local-htcondor / basic / latest": "success",
+     "arc-slurm / basic / latest": "success",
+     "ssh-htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "local-slurm / basic / latest": "success",
+     "local-htcondor / basic / lts": "success",
+     "ssh-jump-htcondor / basic / latest": "success",
+     "opennebula / basic / latest": "success"
+    }
+   },
+   {
+    "id": 46854859617,
+    "number": 18,
+    "branch": "demo/presentation",
+    "event": "pull_request",
+    "created": "2026-12-02T09:49:20Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/46854859617",
+    "conclusion": "failure",
+    "jobs": {
+     "matrix": "success",
+     "ssh-htcondor / basic / lts": "success",
+     "htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "local-slurm / basic / latest": "success",
+     "opennebula / basic / lts": "success",
+     "ssh-jump-htcondor / basic / latest": "success",
+     "local-htcondor / basic / lts": "success",
+     "arc-slurm / basic / latest": "failure",
+     "ssh-htcondor / basic / latest": "success",
+     "local-htcondor / basic / latest": "success",
+     "opennebula / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 45636604363,
+    "number": 17,
+    "branch": "feat/arc-kill-purge",
+    "event": "pull_request",
+    "created": "2026-11-25T14:40:23Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/45636604363",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / lts": "success",
+     "local-slurm / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "htcondor / basic / latest": "success",
+     "arc-slurm / basic / latest": "success"
+    }
+   },
+   {
+    "id": 45439026217,
+    "number": 16,
+    "branch": "feat/arc-kill-purge",
+    "event": "pull_request",
+    "created": "2026-11-24T16:36:06Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/45439026217",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "local-slurm / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "arc-slurm / basic / latest": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 45205748201,
+    "number": 15,
+    "branch": "feat/arc-kill-purge",
+    "event": "pull_request",
+    "created": "2026-11-23T15:29:08Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/45205748201",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "arc-slurm / basic / latest": "success",
+     "htcondor / basic / lts": "success",
+     "local-slurm / basic / latest": "success",
+     "htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success"
+    }
+   },
+   {
+    "id": 45204251186,
+    "number": 14,
+    "branch": "feat/arc-kill-purge",
+    "event": "pull_request",
+    "created": "2026-11-23T15:21:10Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/45204251186",
+    "conclusion": "failure",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "arc-slurm / basic / latest": "success",
+     "local-slurm / basic / latest": "failure",
+     "ssh-slurm / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 45177014834,
+    "number": 13,
+    "branch": "feat/arc-kill-purge",
+    "event": "pull_request",
+    "created": "2026-11-23T12:43:33Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/45177014834",
+    "conclusion": "failure",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success",
+     "local-slurm / basic / latest": "failure",
+     "arc-slurm / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 41855087277,
+    "number": 12,
+    "branch": "sync/fork-main",
+    "event": "pull_request",
+    "created": "2026-11-04T15:11:08Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/41855087277",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "local-slurm / basic / latest": "success",
+     "htcondor / basic / lts": "success",
+     "htcondor / basic / latest": "success",
+     "ssh-slurm / basic / latest": "success"
+    }
+   },
+   {
+    "id": 41852221771,
+    "number": 11,
+    "branch": "sync/fork-main",
+    "event": "pull_request",
+    "created": "2026-11-04T14:54:15Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/41852221771",
+    "conclusion": "failure",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "local-slurm / basic / latest": "success",
+     "htcondor / basic / lts": "success",
+     "ssh-slurm / basic / latest": "failure"
+    }
+   },
+   {
+    "id": 41798957253,
+    "number": 10,
+    "branch": "feat/transports",
+    "event": "pull_request",
+    "created": "2026-11-04T08:22:10Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/41798957253",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   },
+   {
+    "id": 41797653965,
+    "number": 9,
+    "branch": "feat/transports",
+    "event": "pull_request",
+    "created": "2026-11-04T08:11:56Z",
+    "url": "https://github.com/Alexander-Auer/intercede/actions/runs/41797653965",
+    "conclusion": "success",
+    "jobs": {
+     "matrix": "success",
+     "htcondor / basic / latest": "success",
+     "htcondor / basic / lts": "success"
+    }
+   }
+  ]
+ }
+}
